@@ -2912,7 +2912,32 @@ b3AABB b3ComputeMeshAABB( const b3MeshData* shape, b3Transform transform, b3Vec3
 	return b3AABB_Transform( transform, bounds );
 }
 
-b3CastOutput b3RayCastMesh( const b3Mesh* mesh, const b3RayCastInput* input )
+// Two-sided segment/triangle test. Test barycentric numerators before dividing.
+// Unlike the one-sided solver primitive, a fraction of 0 or 1 can be a real hit.
+static float b3TwoSidedTriangleFraction( const b3RayCastInput* input, b3Vec3 a, b3Vec3 b, b3Vec3 c )
+{
+	b3Vec3 ab = b3Sub( b, a );
+	b3Vec3 ac = b3Sub( c, a );
+	b3Vec3 p = b3Cross( input->translation, ac );
+	float determinant = b3Dot( ab, p );
+	if ( determinant == 0.0f )
+	{
+		return FLT_MAX;
+	}
+	b3Vec3 offset = b3Sub( input->origin, a );
+	b3Vec3 q = b3Cross( offset, ab );
+	float sign = determinant < 0.0f ? -1.0f : 1.0f;
+	float u = sign * b3Dot( offset, p );
+	float v = sign * b3Dot( input->translation, q );
+	if ( u < 0.0f || v < 0.0f || u + v > sign * determinant )
+	{
+		return FLT_MAX;
+	}
+	float fraction = b3Dot( ac, q ) / determinant;
+	return fraction >= 0.0f ? fraction : FLT_MAX;
+}
+
+static b3CastOutput b3RayCastMeshInternal( const b3Mesh* mesh, const b3RayCastInput* input, bool twoSided )
 {
 	const b3MeshData* data = mesh->data;
 	b3Vec3 meshScale = mesh->scale;
@@ -2984,14 +3009,18 @@ b3CastOutput b3RayCastMesh( const b3Mesh* mesh, const b3RayCastInput* input )
 					b3V32 v2 = b3LoadV( &vertex2.x );
 					b3V32 v3 = b3LoadV( &vertex3.x );
 
-					float alpha = b3IntersectRayTriangle( rayStart, rayDelta, v1, v2, v3 );
-					B3_ASSERT( 0 <= alpha && alpha <= 1.0f );
+					float alpha = twoSided ? b3TwoSidedTriangleFraction( input, vertex1, vertex2, vertex3 )
+										   : b3IntersectRayTriangle( rayStart, rayDelta, v1, v2, v3 );
 
-					if ( alpha < bestOutput.fraction )
+					if ( alpha < bestOutput.fraction || ( twoSided && !bestOutput.hit && alpha == bestOutput.fraction ) )
 					{
 						b3Vec3 edge1 = b3Sub( vertex2, vertex1 );
 						b3Vec3 edge2 = b3Sub( vertex3, vertex1 );
 						bestOutput.normal = b3Normalize( b3Cross( edge1, edge2 ) );
+						if ( twoSided && b3Dot( bestOutput.normal, input->translation ) > 0.0f )
+						{
+							bestOutput.normal = b3Neg( bestOutput.normal );
+						}
 						bestOutput.point = b3Add( input->origin, b3MulSV( alpha, input->translation ) );
 						bestOutput.fraction = alpha;
 						bestOutput.triangleIndex = triangleIndex;
@@ -3035,6 +3064,16 @@ b3CastOutput b3RayCastMesh( const b3Mesh* mesh, const b3RayCastInput* input )
 	}
 
 	return bestOutput;
+}
+
+b3CastOutput b3RayCastMesh( const b3Mesh* mesh, const b3RayCastInput* input )
+{
+	return b3RayCastMeshInternal( mesh, input, false );
+}
+
+b3CastOutput b3RayCastMeshTwoSided( const b3Mesh* mesh, const b3RayCastInput* input )
+{
+	return b3RayCastMeshInternal( mesh, input, true );
 }
 
 b3CastOutput b3ShapeCastMesh( const b3Mesh* mesh, const b3ShapeCastInput* input )

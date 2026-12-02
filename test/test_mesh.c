@@ -1404,8 +1404,48 @@ static int MeshGhostOracle( void )
 	return 0;
 }
 
+static int MeshTwoSidedRay( void )
+{
+	// The nearer surface is back-facing from either end. Reversing a closest ray
+	// would pick the wrong layer; clipping must use fractions from the original start.
+	b3Vec3 vertices[] = { { -1, 0, -1 }, { 1, 0, -1 }, { 0, 0, 1 }, { -1, 2, -1 }, { 1, 2, -1 }, { 0, 2, 1 } };
+	int32_t indices[] = { 0, 2, 1, 3, 4, 5 };
+	uint8_t materials[] = { 3, 7 };
+	b3MeshDef def = { .vertices = vertices, .indices = indices, .materialIndices = materials, .vertexCount = 6, .triangleCount = 2 };
+	b3MeshData* data = b3CreateMesh( &def, NULL, 0 );
+	ENSURE( data != NULL );
+	for ( int mirror = 0; mirror < 2; ++mirror )
+	{
+		b3Mesh mesh = { .data = data, .scale = { mirror ? -2.0f : 1.0f, 1.0f, 2.0f } };
+		for ( int down = 0; down < 2; ++down )
+		{
+			b3RayCastInput input = { .origin = { 0, down ? 3.0f : -1.0f, 0 }, .translation = { 0, down ? -4.0f : 4.0f, 0 },
+									 .maxFraction = 1.0f };
+			b3CastOutput front = b3RayCastMesh( &mesh, &input );
+			ENSURE( front.hit && front.fraction == 0.75f && front.materialIndex == ( down ? 3 : 7 ) );
+			b3CastOutput both = b3RayCastMeshTwoSided( &mesh, &input );
+			ENSURE( both.hit && both.fraction == 0.25f && both.point.y == ( down ? 2.0f : 0.0f ) );
+			ENSURE( both.materialIndex == ( down ? 7 : 3 ) && both.triangleIndex != front.triangleIndex );
+			ENSURE( both.normal.y == ( down ? 1.0f : -1.0f ) );
+			input.maxFraction = 0.24f;
+			ENSURE( !b3RayCastMeshTwoSided( &mesh, &input ).hit );
+			input.maxFraction = 0.25f;
+			ENSURE( b3RayCastMeshTwoSided( &mesh, &input ).hit );
+			input.origin = both.point;
+			input.maxFraction = 1.0f;
+			both = b3RayCastMeshTwoSided( &mesh, &input );
+			ENSURE( both.hit && both.fraction == 0.0f );
+			input.translation = b3Vec3_zero;
+			ENSURE( !b3RayCastMeshTwoSided( &mesh, &input ).hit );
+		}
+	}
+	b3DestroyMesh( data );
+	return 0;
+}
+
 int MeshTest( void )
 {
+	RUN_SUBTEST( MeshTwoSidedRay );
 	RUN_SUBTEST( MeshDenseStride );
 	RUN_SUBTEST( MeshFatStride );
 	RUN_SUBTEST( MeshStrideWeld );

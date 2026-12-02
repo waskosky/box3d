@@ -582,6 +582,10 @@ B3_API b3CastOutput b3RayCastHull( const b3HullData* shape, const b3RayCastInput
 /// Ray cast versus mesh in local space. A thin surface with no interior, so there is no overlap case.
 B3_API b3CastOutput b3RayCastMesh( const b3Mesh* shape, const b3RayCastInput* input );
 
+/// Closest hit on either side of a mesh, in local space. The normal opposes the ray.
+/// Includes both segment endpoints, including maxFraction; parallel/zero-length rays miss.
+B3_API b3CastOutput b3RayCastMeshTwoSided( const b3Mesh* shape, const b3RayCastInput* input );
+
 /// Ray cast versus height field in local space. A thin surface with no interior, so there is no overlap case.
 B3_API b3CastOutput b3RayCastHeightField( const b3HeightFieldData* shape, const b3RayCastInput* input );
 
