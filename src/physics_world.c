@@ -2759,6 +2759,60 @@ b3TreeStats b3World_OverlapAABB( b3WorldId worldId, b3AABB aabb, b3QueryFilter f
 	return treeStats;
 }
 
+typedef struct WorldRayOverlapContext
+{
+	WorldQueryContext query;
+	bool proceed;
+} WorldRayOverlapContext;
+
+static float TreeRayOverlapCallback( const b3RayCastInput* input, int proxyId, uint64_t userData, void* context )
+{
+	WorldRayOverlapContext* ctx = context;
+	ctx->proceed = TreeQueryCallback( proxyId, userData, &ctx->query );
+	return ctx->proceed ? input->maxFraction : 0.0f;
+}
+
+b3TreeStats b3World_OverlapRay( b3WorldId worldId, b3Pos origin, b3Vec3 translation, b3QueryFilter filter,
+							   b3OverlapResultFcn* fcn, void* context )
+{
+	b3TreeStats stats = { 0 };
+	b3World* world = b3GetUnlockedWorldFromId( worldId );
+	if ( world == NULL )
+	{
+		return stats;
+	}
+	B3_ASSERT( b3IsValidPosition( origin ) && b3IsValidVec3( translation ) );
+	b3RecQueryWriter writer = { 0 };
+	if ( world->recording != NULL )
+	{
+		b3RecQueryBegin( &writer, context, filter.id, filter.name );
+		writer.userFcn.overlapFcn = fcn;
+		b3RecW_WORLDID( &writer.buf, worldId );
+		b3RecW_POSITION( &writer.buf, origin );
+		b3RecW_VEC3( &writer.buf, translation );
+		b3RecW_QUERYFILTER( &writer.buf, filter );
+		writer.countOffset = b3RecReserveU32( &writer.buf );
+		fcn = b3RecOverlapTrampoline;
+		context = &writer;
+	}
+	b3RayCastInput input = { b3ToVec3( origin ), translation, 1.0f };
+	WorldRayOverlapContext ctx = { { world, fcn, filter, context }, true };
+	for ( int i = 0; i < b3_bodyTypeCount && ctx.proceed; ++i )
+	{
+		b3TreeStats tree = b3DynamicTree_RayCast( world->broadPhase.trees + i, &input, filter.maskBits, false,
+												 TreeRayOverlapCallback, &ctx );
+		stats.nodeVisits += tree.nodeVisits;
+		stats.leafVisits += tree.leafVisits;
+	}
+	if ( world->recording != NULL )
+	{
+		b3RecPatchU32( &writer.buf, writer.countOffset, writer.hitCount );
+		b3RecW_TREESTATS( &writer.buf, stats );
+		b3RecQueryCommit( world->recording, b3_recOpQueryOverlapRay, &writer );
+	}
+	return stats;
+}
+
 b3TreeStats b3World_OverlapAABB_Static( b3WorldId worldId, b3AABB aabb, b3QueryFilter filter, b3OverlapResultFcn* fcn,
 										void* context )
 {

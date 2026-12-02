@@ -2018,6 +2018,60 @@ static int TestOverlapStaticDuringStep( void )
 	return 0;
 }
 
+typedef struct SegmentCandidates
+{
+	b3ShapeId shapes[5];
+	unsigned int seen;
+	int count, limit;
+} SegmentCandidates;
+
+static bool CollectSegmentCandidate( b3ShapeId id, void* context )
+{
+	SegmentCandidates* hits = context;
+	for ( int i = 0; i < 5; ++i )
+	{
+		if ( B3_ID_EQUALS( id, hits->shapes[i] ) )
+		{
+			hits->seen |= 1u << i;
+		}
+	}
+	return ++hits->count < hits->limit;
+}
+
+static int TestSegmentCandidates( void )
+{
+	b3WorldDef worldDef = b3DefaultWorldDef();
+	b3WorldId worldId = b3CreateWorld( &worldDef );
+	const b3Pos centers[] = { { 2, 0, 2 }, { 5, 0, 5 }, { 9, 0, 9 }, { 2, 0, 8 }, { 4, 0, 4 } };
+	const b3BodyType types[] = { b3_staticBody, b3_kinematicBody, b3_dynamicBody, b3_staticBody, b3_staticBody };
+	b3Sphere sphere = { { 0, 0, 0 }, 0.2f };
+	SegmentCandidates hits = { 0 };
+	for ( int i = 0; i < 5; ++i )
+	{
+		b3BodyDef body = b3DefaultBodyDef();
+		body.type = types[i];
+		body.position = centers[i];
+		b3ShapeDef shape = b3DefaultShapeDef();
+		shape.filter.categoryBits = i == 4 ? 2 : 1;
+		hits.shapes[i] = b3CreateSphereShape( b3CreateBody( worldId, &body ), &shape, &sphere );
+	}
+	b3QueryFilter filter = b3DefaultQueryFilter();
+	filter.maskBits = 1;
+	hits.limit = 8;
+	b3World_OverlapRay( worldId, b3Pos_zero, (b3Vec3){ 10, 0, 10 }, filter, CollectSegmentCandidate, &hits );
+	ENSURE( hits.seen == 7 && hits.count == 3 );
+	hits.seen = 0;
+	hits.count = 0;
+	b3World_OverlapRay( worldId, b3Pos_zero, (b3Vec3){ 6, 0, 6 }, filter, CollectSegmentCandidate, &hits );
+	ENSURE( hits.seen == 3 && hits.count == 2 );
+	hits.count = 0;
+	hits.limit = 1;
+	b3World_OverlapRay( worldId, b3Pos_zero, (b3Vec3){ 10, 0, 10 }, filter, CollectSegmentCandidate, &hits );
+	ENSURE( hits.count == 1 );
+	b3DestroyWorld( worldId );
+	return 0;
+}
+
 int WorldTest( void )
 {
 	RUN_SUBTEST( HelloWorld );
@@ -2047,6 +2101,7 @@ int WorldTest( void )
 	RUN_SUBTEST( TestCompoundShapeCount );
 	RUN_SUBTEST( BodySimLocatorTest );
 	RUN_SUBTEST( TestOverlapStaticDuringStep );
+	RUN_SUBTEST( TestSegmentCandidates );
 
 	return 0;
 }

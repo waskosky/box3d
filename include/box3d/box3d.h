@@ -83,6 +83,11 @@ B3_API b3JointEvents b3World_GetJointEvents( b3WorldId worldId );
 B3_API b3TreeStats b3World_OverlapAABB( b3WorldId worldId, b3AABB aabb, b3QueryFilter filter, b3OverlapResultFcn* fcn,
 										void* context );
 
+/// Visit shapes whose broad-phase bounds intersect the segment from origin to origin + translation.
+/// Candidates are unordered and need not touch the actual shape. Return false to stop across all trees.
+B3_API b3TreeStats b3World_OverlapRay( b3WorldId worldId, b3Pos origin, b3Vec3 translation, b3QueryFilter filter,
+									   b3OverlapResultFcn* fcn, void* context );
+
 /// Overlap test for all shapes that overlap the provided shape proxy. The proxy points are relative
 /// to the world origin, which lets the query stay precise far from the world origin.
 B3_API b3TreeStats b3World_OverlapShape( b3WorldId worldId, b3Pos origin, const b3ShapeProxy* proxy,
@@ -488,6 +493,7 @@ typedef enum b3RecQueryType
 	b3_recQueryCastRayClosest,
 	b3_recQueryCastMover,
 	b3_recQueryCollideMover,
+	b3_recQueryOverlapRay,
 } b3RecQueryType;
 
 /// A spatial query recorded during a replayed frame, exposed for inspection.

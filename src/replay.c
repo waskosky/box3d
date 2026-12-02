@@ -1967,7 +1967,8 @@ static void b3RecComputeQueryBounds( b3RecDrawQuery* q )
 	q->aabb = b3MakeAABB( world, n, radius );
 }
 
-static void b3RecDispatch_QueryOverlapAABB( const b3RecArgs_QueryOverlapAABB* a, b3RecReader* rdr )
+static void b3RecDispatchBoundsQuery( b3RecReader* rdr, const b3AABB* box, b3Pos origin, b3Vec3 translation,
+									 b3QueryFilter filter )
 {
 	uint32_t n = b3RecR_U32( rdr );
 	b3RecEnsureHits( rdr, (int)n );
@@ -1982,16 +1983,33 @@ static void b3RecDispatch_QueryOverlapAABB( const b3RecArgs_QueryOverlapAABB* a,
 	if ( !rdr->ok )
 		return;
 	b3RecReplayQueryCtx rc = { rdr, rdr->hits, (int)n, 0 };
-	b3World_OverlapAABB( rdr->replayWorldId, a->aabb, a->filter, b3RecReplayOverlapTrampoline, &rc );
+	if ( box != NULL )
+		b3World_OverlapAABB( rdr->replayWorldId, *box, filter, b3RecReplayOverlapTrampoline, &rc );
+	else
+		b3World_OverlapRay( rdr->replayWorldId, origin, translation, filter, b3RecReplayOverlapTrampoline, &rc );
 	if ( rc.cursor != (int)n )
 		rdr->diverged = true;
 	if ( rdr->owner )
 	{
-		b3RecDrawQuery* q = b3RecStashQueryBegin( rdr->owner, B3_RECQ_OVERLAP_AABB, rdr->hits, (int)n );
-		q->filter = a->filter;
-		q->aabb = a->aabb;
+		int kind = box ? B3_RECQ_OVERLAP_AABB : B3_RECQ_OVERLAP_RAY;
+		b3RecDrawQuery* q = b3RecStashQueryBegin( rdr->owner, kind, rdr->hits, (int)n );
+		q->filter = filter;
+		if ( box != NULL )
+			q->aabb = *box;
+		q->origin = origin;
+		q->translation = translation;
 		b3RecComputeQueryBounds( q );
 	}
+}
+
+static void b3RecDispatch_QueryOverlapAABB( const b3RecArgs_QueryOverlapAABB* a, b3RecReader* rdr )
+{
+	b3RecDispatchBoundsQuery( rdr, &a->aabb, b3Pos_zero, b3Vec3_zero, a->filter );
+}
+
+static void b3RecDispatch_QueryOverlapRay( const b3RecArgs_QueryOverlapRay* a, b3RecReader* rdr )
+{
+	b3RecDispatchBoundsQuery( rdr, NULL, a->origin, a->translation, a->filter );
 }
 
 static void b3RecDispatch_QueryOverlapShape( const b3RecArgs_QueryOverlapShape* a, b3RecReader* rdr )
@@ -3568,6 +3586,11 @@ void b3RecPlayer_DrawFrameQueries( b3RecPlayer* player, b3DebugDraw* draw, int q
 				break;
 			}
 
+			case B3_RECQ_OVERLAP_RAY:
+				if ( draw->DrawSegmentFcn )
+					draw->DrawSegmentFcn( q->origin, b3OffsetPos( q->origin, q->translation ),
+										 b3RecQuerySelColor( selected, b3_colorLimeGreen ), draw->context );
+				break;
 			case B3_RECQ_OVERLAP_AABB:
 			{
 				if ( draw->DrawBoundsFcn )
@@ -3639,6 +3662,7 @@ void b3RecPlayer_DrawFrameQueries( b3RecPlayer* player, b3DebugDraw* draw, int q
 // plain cast. Pin the first and last kinds to catch enum drift.
 _Static_assert( b3_recQueryOverlapAABB == 0 && B3_RECQ_OVERLAP_AABB == 0, "query type enum drift" );
 _Static_assert( b3_recQueryCollideMover == 6 && B3_RECQ_COLLIDE_MOVER == 6, "query type enum drift" );
+_Static_assert( b3_recQueryOverlapRay == 7 && B3_RECQ_OVERLAP_RAY == 7, "query type enum drift" );
 
 int b3RecPlayer_GetFrameQueryCount( const b3RecPlayer* player )
 {

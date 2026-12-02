@@ -38,6 +38,7 @@ typedef enum b3RecQueryKind
 	B3_RECQ_CAST_RAY_CLOSEST,
 	B3_RECQ_CAST_MOVER,
 	B3_RECQ_COLLIDE_MOVER,
+	B3_RECQ_OVERLAP_RAY,
 } b3RecQueryKind;
 
 // Per-frame draw record for one query call. Self-contained (no aliased pointers) so the player's

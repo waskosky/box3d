@@ -951,6 +951,7 @@ static int QueryReplay( void )
 		b3Capsule mover = { { 0.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }, 0.3f };
 
 		b3World_OverlapAABB( worldId, aabb, filter, QueryReplayOverlapFcn, NULL );
+		b3World_OverlapRay( worldId, origin, translation, filter, QueryReplayOverlapFcn, NULL );
 		b3World_OverlapShape( worldId, origin, &proxy, filter, QueryReplayOverlapFcn, NULL );
 		b3World_CastRay( worldId, origin, translation, filter, QueryReplayCastFcn, NULL );
 		b3World_CastRayClosest( worldId, origin, translation, filter );
@@ -968,20 +969,21 @@ static int QueryReplay( void )
 	// Headless validation: re-issues every recorded query and compares the results.
 	ENSURE( b3ValidateReplay( b3Recording_GetData( rec ), b3Recording_GetSize( rec ), 1 ) );
 
-	// Player path: seek to a mid frame and confirm the per-frame store holds all seven queries.
+	// Player path: seek to a mid frame and confirm the per-frame store holds every query.
 	b3RecPlayer* player =
 		b3CreatePlayer( b3Recording_GetData( rec ), b3Recording_GetSize( rec ), 1 );
 	ENSURE( player != NULL );
 
 	b3RecPlayer_SeekFrame( player, 15 );
 	ENSURE( !b3RecPlayer_HasDiverged( player ) );
-	ENSURE( b3RecPlayer_GetFrameQueryCount( player ) == 7 );
+	ENSURE( b3RecPlayer_GetFrameQueryCount( player ) == 8 );
 
 	b3RecQueryInfo first = b3RecPlayer_GetFrameQuery( player, 0 );
 	ENSURE( first.type == b3_recQueryOverlapAABB );
 
 	// The ray cast should find at least the ground, so its recorded hit list is non-empty.
 	bool sawCastRay = false;
+	bool sawOverlapRay = false;
 	for ( int qi = 0; qi < b3RecPlayer_GetFrameQueryCount( player ); ++qi )
 	{
 		b3RecQueryInfo info = b3RecPlayer_GetFrameQuery( player, qi );
@@ -990,8 +992,13 @@ static int QueryReplay( void )
 			sawCastRay = true;
 			ENSURE( info.hitCount > 0 );
 		}
+		if ( info.type == b3_recQueryOverlapRay )
+		{
+			sawOverlapRay = true;
+			ENSURE( info.hitCount > 0 && info.translation.y == -8.0f );
+		}
 	}
-	ENSURE( sawCastRay );
+	ENSURE( sawCastRay && sawOverlapRay );
 
 	b3DestroyPlayer( player );
 	b3DestroyRecording( rec );

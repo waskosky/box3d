@@ -14,6 +14,7 @@
 //   0x20-0x3F  body mutators
 //   0x40-0x4F  shape create/destroy
 //   0x50-0x6F  shape mutators
+//   0x70-0x7F  additional world configuration and queries
 //   0x80       step
 //   0x81-0x8F  mover and pogo joints
 //   0x90-0xE7  joints (create, generic, per-type)
@@ -229,6 +230,8 @@ B3_REC_OP( 0x8A, PogoJointSetNormal, RET_NONE, ARG( JOINTID, joint ) ARG( VEC3, 
 // Spatial queries. Inputs flow through the manifest (reader side). The hit tail and result are
 // hand-written in recording.c / recording_replay.c since they are variable length.
 B3_REC_OP( 0xE8, QueryOverlapAABB, RET_NONE, ARG( WORLDID, world ) ARG( AABB, aabb ) ARG( QUERYFILTER, filter ) )
+B3_REC_OP( 0x71, QueryOverlapRay, RET_NONE,
+		   ARG( WORLDID, world ) ARG( POSITION, origin ) ARG( VEC3, translation ) ARG( QUERYFILTER, filter ) )
 B3_REC_OP( 0xE9, QueryOverlapShape, RET_NONE,
 		   ARG( WORLDID, world ) ARG( POSITION, origin ) ARG( SHAPEPROXY, proxy ) ARG( QUERYFILTER, filter ) )
 B3_REC_OP( 0xEA, QueryCastRay, RET_NONE,

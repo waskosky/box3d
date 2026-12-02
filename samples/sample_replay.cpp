@@ -111,6 +111,8 @@ static const char* ReplayQueryTypeName( b3RecQueryType type )
 			return "overlap AABB";
 		case b3_recQueryOverlapShape:
 			return "overlap shape";
+		case b3_recQueryOverlapRay:
+			return "overlap ray";
 		case b3_recQueryCastRay:
 			return "cast ray";
 		case b3_recQueryCastShape:
@@ -134,7 +136,7 @@ static ImVec4 PanelColor( b3HexColor hexColor )
 }
 
 // Number of b3RecQueryType values, for per-kind bookkeeping in the outline and search.
-static constexpr int ReplayQueryTypeCount = 7;
+static constexpr int ReplayQueryTypeCount = b3_recQueryOverlapRay + 1;
 
 // Outline text and the 3D overlay share one color per query kind, so a row reads as the geometry it
 // draws. Matches the colors b3RecPlayer_DrawFrameQueries paints with.
@@ -1185,7 +1187,7 @@ public:
 		// Kind 0 is any, otherwise a specific b3RecQueryType in enum order.
 		const char* kindNames[ReplayQueryTypeCount + 1] = {
 			"any kind",	  "overlap AABB",	  "overlap shape", "cast ray",
-			"cast shape", "cast ray closest", "cast mover",	   "collide mover",
+			"cast shape", "cast ray closest", "cast mover",	   "collide mover", "overlap ray",
 		};
 		ImGui::PushItemWidth( 8.0f * fontSize );
 		ImGui::Combo( "Kind", &m_querySearchKind, kindNames, ReplayQueryTypeCount + 1 );
@@ -1669,7 +1671,7 @@ public:
 			ImGui::Text( "origin   (%.2f, %.2f, %.2f)", q.origin.x, q.origin.y, q.origin.z );
 		}
 		// Translation is the ray or sweep vector. Overlaps and collide-mover leave it zero.
-		if ( q.type == b3_recQueryCastRay || q.type == b3_recQueryCastRayClosest || q.type == b3_recQueryCastShape ||
+		if ( q.type == b3_recQueryOverlapRay || q.type == b3_recQueryCastRay || q.type == b3_recQueryCastRayClosest || q.type == b3_recQueryCastShape ||
 			 q.type == b3_recQueryCastMover )
 		{
 			ImGui::Text( "sweep    (%.2f, %.2f, %.2f)", q.translation.x, q.translation.y, q.translation.z );
