@@ -2072,6 +2072,61 @@ static int TestSegmentCandidates( void )
 	return 0;
 }
 
+static int TestAwakeBodies( void )
+{
+	b3WorldDef worldDef = b3DefaultWorldDef();
+	worldDef.gravity = b3Vec3_zero;
+	b3WorldId world = b3CreateWorld( &worldDef );
+	b3BodyId ids[4] = { 0 };
+	ENSURE( b3World_GetAwakeBodies( world, ids, 4 ) == 0 );
+	b3BodyDef def = b3DefaultBodyDef();
+	b3CreateBody( world, &def ); // Static bodies never enter the awake set.
+	def.type = b3_dynamicBody;
+	b3BodyId dynamic = b3CreateBody( world, &def );
+	def.isAwake = false;
+	b3BodyId sleeper = b3CreateBody( world, &def );
+	def.isAwake = true;
+	def.isEnabled = false;
+	b3BodyId disabled = b3CreateBody( world, &def );
+	def.isEnabled = true;
+	def.type = b3_kinematicBody;
+	b3BodyId kinematic = b3CreateBody( world, &def );
+	ENSURE( b3World_GetAwakeBodyCount( world ) == 2 );
+	ENSURE( b3World_GetAwakeBodies( world, NULL, 4 ) == 0 );
+	ENSURE( b3World_GetAwakeBodies( world, ids, 0 ) == 0 );
+	ENSURE( b3World_GetAwakeBodies( world, ids, 1 ) == 1 );
+	ENSURE( B3_IS_NULL( ids[1] ) ); // No write past the supplied capacity.
+	ENSURE( b3World_GetAwakeBodies( world, ids, 4 ) == 2 );
+	ENSURE( ( B3_ID_EQUALS( ids[0], dynamic ) && B3_ID_EQUALS( ids[1], kinematic ) ) ||
+			( B3_ID_EQUALS( ids[1], dynamic ) && B3_ID_EQUALS( ids[0], kinematic ) ) );
+	// API wake/sleep changes must be visible without taking another simulation step.
+	b3Body_SetAwake( dynamic, false );
+	b3Body_SetAwake( sleeper, true );
+	ENSURE( b3World_GetAwakeBodies( world, ids, 4 ) == 2 );
+	ENSURE( ( B3_ID_EQUALS( ids[0], sleeper ) && B3_ID_EQUALS( ids[1], kinematic ) ) ||
+			( B3_ID_EQUALS( ids[1], sleeper ) && B3_ID_EQUALS( ids[0], kinematic ) ) );
+	b3Body_Enable( disabled );
+	ENSURE( b3World_GetAwakeBodies( world, ids, 4 ) == 3 );
+	b3Body_Disable( disabled );
+	b3DestroyBody( kinematic );
+	ENSURE( b3World_GetAwakeBodies( world, ids, 4 ) == 1 );
+	ENSURE( B3_ID_EQUALS( ids[0], sleeper ) );
+	// A recycled slot must publish its new generation, not an old body id.
+	def.type = b3_dynamicBody;
+	b3BodyId replacement = b3CreateBody( world, &def );
+	ENSURE( !B3_ID_EQUALS( replacement, kinematic ) );
+	ENSURE( b3World_GetAwakeBodies( world, ids, 4 ) == 2 );
+	for ( int i = 0; i < 2; ++i )
+	{
+		ENSURE( b3Body_IsValid( ids[i] ) && b3Body_IsAwake( ids[i] ) );
+		ENSURE( B3_ID_EQUALS( ids[i], sleeper ) || B3_ID_EQUALS( ids[i], replacement ) );
+	}
+	b3World_Step( world, 1.0f / 60.0f, 4 );
+	ENSURE( b3World_GetAwakeBodies( world, ids, 4 ) == b3World_GetAwakeBodyCount( world ) );
+	b3DestroyWorld( world );
+	return 0;
+}
+
 int WorldTest( void )
 {
 	RUN_SUBTEST( HelloWorld );
@@ -2102,6 +2157,7 @@ int WorldTest( void )
 	RUN_SUBTEST( BodySimLocatorTest );
 	RUN_SUBTEST( TestOverlapStaticDuringStep );
 	RUN_SUBTEST( TestSegmentCandidates );
+	RUN_SUBTEST( TestAwakeBodies );
 
 	return 0;
 }

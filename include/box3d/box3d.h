@@ -268,6 +268,12 @@ B3_API void b3World_EnableSSE2Fallback( b3WorldId worldId, bool flag );
 /// Get the number of awake bodies
 B3_API int b3World_GetAwakeBodyCount( b3WorldId worldId );
 
+/// Copy up to capacity currently awake dynamic and kinematic body ids. Returns the number copied.
+/// Use b3World_GetAwakeBodyCount to size the array. No allocation is performed, sleeping/static/disabled
+/// bodies are not visited, and ordering is unspecified. Unlike move events, this reflects API changes
+/// made since the last step. Do not call while stepping; ids may become invalid after bodies are destroyed.
+B3_API int b3World_GetAwakeBodies( b3WorldId worldId, b3BodyId* bodyIds, int capacity );
+
 /// Get the current world performance profile
 B3_API b3Profile b3World_GetProfile( b3WorldId worldId );
 

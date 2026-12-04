@@ -2056,6 +2056,22 @@ int b3World_GetAwakeBodyCount( b3WorldId worldId )
 	return awakeSet->bodySims.count;
 }
 
+int b3World_GetAwakeBodies( b3WorldId worldId, b3BodyId* bodyIds, int capacity )
+{
+	b3World* world = b3GetUnlockedWorldFromId( worldId );
+	if ( world == NULL || bodyIds == NULL || capacity <= 0 )
+	{
+		return 0;
+	}
+	b3SolverSet* awakeSet = b3GetSolverSet( world, b3_awakeSet );
+	int count = b3MinInt( capacity, awakeSet->bodySims.count );
+	for ( int i = 0; i < count; ++i )
+	{
+		bodyIds[i] = b3MakeBodyId( world, awakeSet->bodySims.data[i].bodyId );
+	}
+	return count;
+}
+
 void b3World_EnableContinuous( b3WorldId worldId, bool flag )
 {
 	b3World* world = b3GetUnlockedWorldFromId( worldId );
