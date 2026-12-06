@@ -14,6 +14,8 @@ typedef struct b3SensorHit
 {
 	int sensorId;
 	int visitorId;
+	// Temporary CCD fraction, used to clip all fixtures against the final solid impact.
+	float fraction;
 } b3SensorHit;
 
 typedef struct b3Visitor

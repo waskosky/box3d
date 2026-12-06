@@ -135,6 +135,76 @@ static int run_case( int rate, int substeps, float radius, float speed, int kind
 	return failed;
 }
 
+// Sensor misses must not consume hit slots; every true shape pair must survive
+// overflow, compound visitors and clipping by the final solid impact.
+static int sensor_case( int workers, int count, int trueIndex, bool allTrue, bool wall, bool compound )
+{
+	b3WorldDef wd = b3DefaultWorldDef();
+	wd.gravity = b3Vec3_zero;
+	wd.workerCount = workers;
+	wd.maximumLinearSpeed = 1000;
+	b3WorldId world = b3CreateWorld( &wd );
+	b3ShapeId sensors[24];
+	b3ShapeDef sd = b3DefaultShapeDef();
+	sd.isSensor = true;
+	sd.enableSensorEvents = true;
+	sd.filter.categoryBits = 2;
+	sd.filter.maskBits = 1;
+	b3Sphere small = { .radius = 0.05f };
+	for ( int i = 0; i < count; ++i )
+	{
+		b3BodyDef bd = b3DefaultBodyDef();
+		bd.type = b3_kinematicBody;
+		bd.position = (b3Pos){ -2.0f + 4.0f * i / count, 0.45f, 0.45f };
+		if ( allTrue || i == trueIndex )
+			bd.position.y = bd.position.z = 0;
+		if ( wall )
+			bd.position.x = i < count / 2 ? -2.0f + 0.04f * i : 1.0f + 0.04f * i;
+		sensors[i] = b3CreateSphereShape( b3CreateBody( world, &bd ), &sd, &small );
+	}
+	sd.isSensor = false;
+	sd.filter.categoryBits = 4;
+	if ( wall )
+	{
+		b3BodyDef bd = b3DefaultBodyDef();
+		b3BoxHull plate = b3MakeBoxHull( 0.05f, 2, 2 );
+		b3CreateHullShape( b3CreateBody( world, &bd ), &sd, &plate.base );
+	}
+	b3BodyDef bd = b3DefaultBodyDef();
+	bd.type = b3_dynamicBody;
+	bd.isBullet = true;
+	bd.enableSleep = false;
+	bd.position = (b3Pos){ -4, 0, 0 };
+	bd.linearVelocity = (b3Vec3){ 480, 0, 0 };
+	b3BodyId body = b3CreateBody( world, &bd );
+	sd.filter.categoryBits = 1;
+	sd.filter.maskBits = 6;
+	b3Sphere large = { .radius = 0.5f };
+	b3CreateSphereShape( body, &sd, &large );
+	if ( compound )
+	{
+		large.center.z = 0.1f;
+		b3CreateSphereShape( body, &sd, &large );
+	}
+	b3World_Step( world, 1.0f / 60.0f, 4 );
+	b3SensorEvents events = b3World_GetSensorEvents( world );
+	int failed = 0;
+	for ( int i = 0; i < count; ++i )
+	{
+		int hits = 0;
+		for ( int j = 0; j < events.beginCount; ++j )
+			hits += B3_ID_EQUALS( events.beginEvents[j].sensorShapeId, sensors[i] );
+		int expected = ( allTrue || i == trueIndex ) && ( !wall || i < count / 2 ) ? 1 + compound : 0;
+		failed |= hits != expected;
+	}
+	failed |= wall ? b3Body_GetPosition( body ).x > -0.5f : fabsf( (float)b3Body_GetPosition( body ).x - 4.0f ) > 1e-4f;
+	if ( failed )
+		printf( "FAIL CCD sensors workers=%d count=%d true=%d all=%d wall=%d compound=%d events=%d\n",
+				workers, count, trueIndex, allTrue, wall, compound, events.beginCount );
+	b3DestroyWorld( world );
+	return failed;
+}
+
 int CCDResponseTest( void )
 {
 	int failures = 0, cases = 0;
@@ -173,7 +243,19 @@ int CCDResponseTest( void )
 			cases += 2;
 		}
 	}
-	printf( "Native CCD response controls: %d/%d passed\n", cases - failures, cases );
+	for ( int workers = 1; workers <= 4; workers += 3 )
+	{
+		for ( int index = -1; index < 12; ++index )
+		{
+			failures += sensor_case( workers, 12, index, false, false, false );
+			cases++;
+		}
+		failures += sensor_case( workers, 24, 0, true, false, false );
+		failures += sensor_case( workers, 24, 0, true, false, true );
+		failures += sensor_case( workers, 24, 0, true, true, true );
+		cases += 3;
+	}
+	printf( "Native CCD response/sensor controls: %d/%d passed\n", cases - failures, cases );
 	return failures != 0;
 }
 

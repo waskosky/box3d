@@ -311,8 +311,6 @@ static void b3SolveJointsTask( b3SolverBlock block, b3StepContext* context, bool
 	b3TracyCZoneEnd( solve_joints );
 }
 
-#define B2_MAX_CONTINUOUS_SENSOR_HITS 8
-
 typedef struct b3ContinuousContext
 {
 	b3World* world;
@@ -323,9 +321,7 @@ typedef struct b3ContinuousContext
 	// World base for re-centering sweeps. Keeps TOI in float precision far from the origin.
 	b3Pos base;
 	float fraction;
-	b3SensorHit sensorHits[B2_MAX_CONTINUOUS_SENSOR_HITS];
-	float sensorFractions[B2_MAX_CONTINUOUS_SENSOR_HITS];
-	int sensorCount;
+	b3TaskContext* taskContext;
 
 	int distanceIterations;
 	int pushBackIterations;
@@ -416,20 +412,17 @@ static bool b3ContinuousQueryCallback( int proxyId, uint64_t userData, void* con
 	b3TOIOutput output = b3ShapeTimeOfImpact( shape, fastShape, &sweepA, &continuousContext->sweep, continuousContext->fraction );
 	if ( isSensor )
 	{
-		// Only accept a sensor hit that is sooner than the current solid hit.
-		if ( output.fraction <= continuousContext->fraction && continuousContext->sensorCount < B2_MAX_CONTINUOUS_SENSOR_HITS )
+		// A miss returns the maximum fraction. Do not collect it as a hit. Reuse the
+		// worker's growable event buffer rather than dropping crossings after a fixed cap.
+		if ( output.fraction < continuousContext->fraction )
 		{
-			int index = continuousContext->sensorCount;
-
 			// The hit shape is a sensor
 			b3SensorHit sensorHit = {
 				.sensorId = shape->id,
 				.visitorId = fastShape->id,
+				.fraction = output.fraction,
 			};
-
-			continuousContext->sensorHits[index] = sensorHit;
-			continuousContext->sensorFractions[index] = output.fraction;
-			continuousContext->sensorCount += 1;
+			b3Array_Push( continuousContext->taskContext->sensorHits, sensorHit );
 		}
 	}
 	else if ( 0.0f < output.fraction && output.fraction < continuousContext->fraction )
@@ -519,6 +512,8 @@ static void b3SolveContinuous( b3World* world, int bodySimIndex, b3TaskContext* 
 	context.base = base;
 	context.fastBodySim = fastBodySim;
 	context.fraction = 1.0f;
+	context.taskContext = taskContext;
+	const int sensorStart = taskContext->sensorHits.count;
 
 	bool isBullet = ( fastBodySim->flags & b3_isBullet ) != 0;
 	float safetyFactor = fastBody->safetyFactor;
@@ -672,15 +667,19 @@ static void b3SolveContinuous( b3World* world, int bodySimIndex, b3TaskContext* 
 		}
 	}
 
-	// Push sensor hits on the the task context for serial processing.
-	for ( int i = 0; i < context.sensorCount; ++i )
+	// A later fixture or candidate can find an earlier solid impact. Clip only this
+	// body's appended hits, preserving other bodies' events and deterministic order.
+	int sensorEnd = taskContext->sensorHits.count;
+	int sensorCount = sensorStart;
+	for ( int i = sensorStart; i < sensorEnd; ++i )
 	{
-		// Skip any sensor hits that occurred after a solid hit
-		if ( context.sensorFractions[i] < context.fraction )
+		b3SensorHit hit = taskContext->sensorHits.data[i];
+		if ( hit.fraction < context.fraction )
 		{
-			b3Array_Push( taskContext->sensorHits, context.sensorHits[i] );
+			taskContext->sensorHits.data[sensorCount++] = hit;
 		}
 	}
+	taskContext->sensorHits.count = sensorCount;
 
 	taskContext->distanceIterations = b3MaxInt( taskContext->distanceIterations, context.distanceIterations );
 	taskContext->pushBackIterations = b3MaxInt( taskContext->pushBackIterations, context.pushBackIterations );
