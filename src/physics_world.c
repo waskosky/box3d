@@ -3570,6 +3570,16 @@ void b3World_SetPreSolveCallback( b3WorldId worldId, b3PreSolveFcn* fcn, void* c
 	world->preSolveContext = context;
 }
 
+void b3World_SetSurfaceVelocityCallback( b3WorldId worldId, b3SurfaceVelocityFcn* fcn, void* context )
+{
+	b3World* world = b3GetUnlockedWorldFromId( worldId );
+	if ( world != NULL )
+	{
+		world->surfaceVelocityFcn = fcn;
+		world->surfaceVelocityContext = context;
+	}
+}
+
 void b3World_SetGravity( b3WorldId worldId, b3Vec3 gravity )
 {
 	b3World* world = b3GetWorldFromId( worldId );

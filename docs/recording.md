@@ -141,6 +141,12 @@ trees, the id pools, and the interned shape geometry. It does not capture host w
 count, task callbacks, user data, the friction and restitution mixers); that is rebuilt or
 reinstalled at restore.
 
+The optional surface-velocity callback and its host-owned values are likewise not
+captured. A recording of a world using that provider is not self-contained: the
+same provider/state must be installed before replaying its steps. The manifold's
+full-tick friction impulse is stored in snapshot layout version 13; older layouts
+are rejected by the existing version/layout gates.
+
 This machinery is currently internal, used only to seed and replay recordings. Box3D does not yet
 expose a standalone save-state / restore API.
 

@@ -30,6 +30,7 @@ set(BOX3D_TEST_FILES
     test_restitution.c
     test_sat.c
     test_shape.c
+	test_surface_contact.c
     test_table.c
     test_world.c
 )

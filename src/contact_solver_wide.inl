@@ -146,7 +146,9 @@ typedef struct B3_WIDE( b3ContactManifold )
 	b3FloatW twistImpulse;
 	b3SymMatrix2W tangentMass;
 	b3Vec2W frictionImpulse;
+	b3Vec2W totalFrictionImpulse;
 	b3Vec3W rollingImpulse;
+	b3Vec3W surfaceAngularVelocity;
 	b3FloatW rollingMask;
 	b3FloatW tangentVelocity1;
 	b3FloatW tangentVelocity2;
@@ -578,6 +580,9 @@ B3_FORCE_INLINE bool b3PrepareConstraintW( b3ContactConstraintWide* c, b3Contact
 	const b3Contact* contactLanes[B3_SIMD_WIDTH];
 	const b3BodySim* simLanesA[B3_SIMD_WIDTH];
 	const b3BodySim* simLanesB[B3_SIMD_WIDTH];
+	b3SurfaceVelocity surfaceA[B3_SIMD_WIDTH] = { 0 }, surfaceB[B3_SIMD_WIDTH] = { 0 };
+	const b3SurfaceVelocity* surfaceLanesA[B3_SIMD_WIDTH];
+	const b3SurfaceVelocity* surfaceLanesB[B3_SIMD_WIDTH];
 	int manifoldCounts[B3_SIMD_WIDTH];
 	int hitEventLanes = 0;
 	int maxManifoldCount = 0;
@@ -586,9 +591,16 @@ B3_FORCE_INLINE bool b3PrepareConstraintW( b3ContactConstraintWide* c, b3Contact
 	{
 		b3Contact* contact = contacts[lane];
 		c->contacts[lane] = contact;
+		surfaceLanesA[lane] = surfaceA + lane;
+		surfaceLanesB[lane] = surfaceB + lane;
 
 		if ( contact != NULL )
 		{
+			if ( context->world->surfaceVelocityFcn != NULL )
+			{
+				surfaceA[lane] = b3GetContactSurfaceVelocity( context->world, contact->edges[0].bodyId );
+				surfaceB[lane] = b3GetContactSurfaceVelocity( context->world, contact->edges[1].bodyId );
+			}
 			int indexA = b3DecodeAwakeIndex( contact->encodedBodySimA );
 			int indexB = b3DecodeAwakeIndex( contact->encodedBodySimB );
 
@@ -642,6 +654,19 @@ B3_FORCE_INLINE bool b3PrepareConstraintW( b3ContactConstraintWide* c, b3Contact
 	B3_GATHER_LANES( tangentVelocity.X, contactLanes, tangentVelocity.x );
 	B3_GATHER_LANES( tangentVelocity.Y, contactLanes, tangentVelocity.y );
 	B3_GATHER_LANES( tangentVelocity.Z, contactLanes, tangentVelocity.z );
+	b3Vec3W surfaceVA, surfaceWA, surfaceVB, surfaceWB;
+	B3_GATHER_LANES( surfaceVA.X, surfaceLanesA, linear.x );
+	B3_GATHER_LANES( surfaceVA.Y, surfaceLanesA, linear.y );
+	B3_GATHER_LANES( surfaceVA.Z, surfaceLanesA, linear.z );
+	B3_GATHER_LANES( surfaceWA.X, surfaceLanesA, angular.x );
+	B3_GATHER_LANES( surfaceWA.Y, surfaceLanesA, angular.y );
+	B3_GATHER_LANES( surfaceWA.Z, surfaceLanesA, angular.z );
+	B3_GATHER_LANES( surfaceVB.X, surfaceLanesB, linear.x );
+	B3_GATHER_LANES( surfaceVB.Y, surfaceLanesB, linear.y );
+	B3_GATHER_LANES( surfaceVB.Z, surfaceLanesB, linear.z );
+	B3_GATHER_LANES( surfaceWB.X, surfaceLanesB, angular.x );
+	B3_GATHER_LANES( surfaceWB.Y, surfaceLanesB, angular.y );
+	B3_GATHER_LANES( surfaceWB.Z, surfaceLanesB, angular.z );
 
 	b3SymMatrix3W invIAB = b3AddSymW( iA, iB );
 	if ( b3AllZeroW( c->rollingResistance ) == false )
@@ -721,6 +746,8 @@ B3_FORCE_INLINE bool b3PrepareConstraintW( b3ContactConstraintWide* c, b3Contact
 		cm->tangent2 = tangent2;
 		cm->tangentVelocity1 = b3DotW( tangentVelocity, tangent1 );
 		cm->tangentVelocity2 = b3DotW( tangentVelocity, tangent2 );
+		cm->surfaceAngularVelocity = b3SubVW( surfaceWA, surfaceWB );
+		cm->totalFrictionImpulse = (b3Vec2W){ zeroW, zeroW };
 
 		cm->twistImpulse = b3MulW( warmStartScale, twistImpulse );
 		cm->rollingImpulse.X = b3BlendW( zeroW, b3MulW( warmStartScale, rollingImpulse.X ), cm->rollingMask );
@@ -802,6 +829,14 @@ B3_FORCE_INLINE bool b3PrepareConstraintW( b3ContactConstraintWide* c, b3Contact
 		centerB = b3MulSVW( invWeight, centerB );
 		cm->centerA = centerA;
 		cm->centerB = centerB;
+		if ( context->world->surfaceVelocityFcn != NULL )
+		{
+			const b3Vec3W surfaceVelocity = b3SubVW(
+				b3AddVW( surfaceVA, b3CrossW( surfaceWA, centerA ) ),
+				b3AddVW( surfaceVB, b3CrossW( surfaceWB, centerB ) ) );
+			cm->tangentVelocity1 = b3AddW( cm->tangentVelocity1, b3DotW( surfaceVelocity, tangent1 ) );
+			cm->tangentVelocity2 = b3AddW( cm->tangentVelocity2, b3DotW( surfaceVelocity, tangent2 ) );
+		}
 
 		for ( int pointIndex = 0; pointIndex < pointCount; ++pointIndex )
 		{
@@ -1273,7 +1308,8 @@ B3_FORCE_INLINE void b3SolveContactsW( b3SolverBlock block, b3StepContext* conte
 			if ( anyRolling )
 			{
 				// flip A/B order to negate
-				b3Vec3W deltaImpulse = b3MulMVW( c->rollingMass, b3SubVW( bA.w, bB.w ) );
+				b3Vec3W deltaImpulse = b3MulMVW( c->rollingMass,
+					b3AddVW( b3SubVW( bA.w, bB.w ), cm->surfaceAngularVelocity ) );
 				b3Vec3W oldImpulse = cm->rollingImpulse;
 				cm->rollingImpulse = b3AddVW( oldImpulse, deltaImpulse );
 
@@ -1305,7 +1341,8 @@ B3_FORCE_INLINE void b3SolveContactsW( b3SolverBlock block, b3StepContext* conte
 
 			// Central twist friction. Friction goes last to improve stacking stability.
 			{
-				b3FloatW twistSpeed = b3DotW( cm->normal, b3SubVW( bB.w, bA.w ) );
+				b3FloatW twistSpeed = b3DotW( cm->normal,
+					b3SubVW( b3SubVW( bB.w, bA.w ), cm->surfaceAngularVelocity ) );
 				b3FloatW maxLambda = b3MulW( c->friction, totalTwistLimit );
 				b3FloatW oldImpulse = cm->twistImpulse;
 				b3FloatW impulse = b3NegW( b3MulW( cm->twistMass, twistSpeed ) );
@@ -1361,6 +1398,7 @@ B3_FORCE_INLINE void b3SolveContactsW( b3SolverBlock block, b3StepContext* conte
 				};
 
 				cm->frictionImpulse = newImpulse;
+				cm->totalFrictionImpulse = b3AddV2W( cm->totalFrictionImpulse, newImpulse );
 
 				// Apply delta impulse
 				b3Vec3W P = b3AddVW( b3MulSVW( deltaImpulse.x, tangent1 ), b3MulSVW( deltaImpulse.y, tangent2 ) );
@@ -1512,6 +1550,8 @@ B3_FORCE_INLINE void b3StoreImpulsesW( b3SolverBlock block, b3StepContext* conte
 
 				const float* frictionImpulse1 = (const float*)&cm->frictionImpulse.x;
 				const float* frictionImpulse2 = (const float*)&cm->frictionImpulse.y;
+				const float* totalFriction1 = (const float*)&cm->totalFrictionImpulse.x;
+				const float* totalFriction2 = (const float*)&cm->totalFrictionImpulse.y;
 				const float* tangent1X = (const float*)&cm->tangent1.X;
 				const float* tangent1Y = (const float*)&cm->tangent1.Y;
 				const float* tangent1Z = (const float*)&cm->tangent1.Z;
@@ -1525,6 +1565,9 @@ B3_FORCE_INLINE void b3StoreImpulsesW( b3SolverBlock block, b3StepContext* conte
 
 				float f1 = frictionImpulse1[lane];
 				float f2 = frictionImpulse2[lane];
+				m->totalFrictionImpulse = b3Blend2( totalFriction1[lane],
+					(b3Vec3){ tangent1X[lane], tangent1Y[lane], tangent1Z[lane] }, totalFriction2[lane],
+					(b3Vec3){ tangent2X[lane], tangent2Y[lane], tangent2Z[lane] } );
 				m->frictionImpulse = (b3Vec3){
 					f1 * tangent1X[lane] + f2 * tangent2X[lane],
 					f1 * tangent1Y[lane] + f2 * tangent2Y[lane],

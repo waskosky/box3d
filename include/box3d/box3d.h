@@ -213,6 +213,10 @@ B3_API void b3World_SetCustomFilterCallback( b3WorldId worldId, b3CustomFilterFc
 /// Register the pre-solve callback. This is optional.
 B3_API void b3World_SetPreSolveCallback( b3WorldId worldId, b3PreSolveFcn* fcn, void* context );
 
+/// Set an optional non-moving surface velocity provider for contact response.
+/// Passing NULL disables it. Register/unregister only outside a world step.
+B3_API void b3World_SetSurfaceVelocityCallback( b3WorldId worldId, b3SurfaceVelocityFcn* fcn, void* context );
+
 /// Set the gravity vector for the entire world. Box3D has no concept of an up direction and this
 /// is left as a decision for the application. Usually in m/s^2.
 /// @see b3WorldDef

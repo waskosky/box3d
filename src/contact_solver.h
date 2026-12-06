@@ -31,7 +31,9 @@ typedef struct b3ManifoldConstraint
 	float twistImpulse;
 	b3Matrix2 tangentMass;
 	b3Vec2 frictionImpulse;
+	b3Vec2 totalFrictionImpulse;
 	b3Vec3 rollingImpulse;
+	b3Vec3 surfaceAngularVelocity;
 	float tangentVelocity1;
 	float tangentVelocity2;
 } b3ManifoldConstraint;
@@ -51,6 +53,9 @@ typedef struct b3ContactConstraint
 	float rollingResistance;
 	int manifoldCount;
 } b3ContactConstraint;
+
+// Callback opt-out is tested before invoking this preparation helper.
+b3SurfaceVelocity b3GetContactSurfaceVelocity( struct b3World* world, int bodyId );
 
 int b3GetWideContactConstraintByteCount( int simdWidth );
 

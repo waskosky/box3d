@@ -19,6 +19,19 @@
 
 // todo clean this file up because it is only used for overflow now
 
+b3SurfaceVelocity b3GetContactSurfaceVelocity( b3World* world, int bodyId )
+{
+	b3Body* body = b3Array_Get( world->bodies, bodyId );
+	if ( body->type == b3_dynamicBody )
+	{
+		return (b3SurfaceVelocity){ 0 };
+	}
+	b3BodyId id = { bodyId + 1, world->worldId, body->generation };
+	b3SurfaceVelocity velocity = world->surfaceVelocityFcn( id, world->surfaceVelocityContext );
+	B3_ASSERT( b3IsValidVec3( velocity.linear ) && b3IsValidVec3( velocity.angular ) );
+	return velocity;
+}
+
 // contact separation for sub-stepping
 // s = s0 + dot(cB + rB - cA - rA, normal)
 // normal is held constant
@@ -76,6 +89,12 @@ void b3PrepareContacts_Mesh( b3SolverBlock block, b3StepContext* context )
 			int contactId = specs[localIndex].contactId;
 			b3Contact* contact = b3Array_Get( world->contacts, contactId );
 			B3_ASSERT( contact->contactId == contactId );
+			b3SurfaceVelocity surfaceA = { 0 }, surfaceB = { 0 };
+			if ( world->surfaceVelocityFcn != NULL )
+			{
+				surfaceA = b3GetContactSurfaceVelocity( world, contact->edges[0].bodyId );
+				surfaceB = b3GetContactSurfaceVelocity( world, contact->edges[1].bodyId );
+			}
 
 			int indexA = b3DecodeAwakeIndex( contact->encodedBodySimA );
 			int indexB = b3DecodeAwakeIndex( contact->encodedBodySimB );
@@ -179,6 +198,8 @@ void b3PrepareContacts_Mesh( b3SolverBlock block, b3StepContext* context )
 				constraint->normal = normal;
 				constraint->tangent1 = tangent1;
 				constraint->tangent2 = tangent2;
+				constraint->surfaceAngularVelocity = b3Sub( surfaceA.angular, surfaceB.angular );
+				constraint->totalFrictionImpulse = (b3Vec2){ 0 };
 
 				// Stiffer for static contacts to avoid bodies getting pushed through the ground
 				constraint->tangentVelocity1 = b3Dot( contact->tangentVelocity, constraint->tangent1 );
@@ -247,6 +268,14 @@ void b3PrepareContacts_Mesh( b3SolverBlock block, b3StepContext* context )
 				centerB = b3MulSV( invWeight, centerB );
 				constraint->centerA = centerA;
 				constraint->centerB = centerB;
+				if ( world->surfaceVelocityFcn != NULL )
+				{
+					const b3Vec3 surfaceVelocity = b3Sub(
+						b3Add( surfaceA.linear, b3Cross( surfaceA.angular, centerA ) ),
+						b3Add( surfaceB.linear, b3Cross( surfaceB.angular, centerB ) ) );
+					constraint->tangentVelocity1 += b3Dot( surfaceVelocity, tangent1 );
+					constraint->tangentVelocity2 += b3Dot( surfaceVelocity, tangent2 );
+				}
 
 				for ( int pointIndex = 0; pointIndex < pointCount; ++pointIndex )
 				{
@@ -594,7 +623,7 @@ void b3SolveContacts_Mesh( b3SolverBlock block, b3StepContext* context )
 
 			// Central twist friction
 			{
-				float twistSpeed = b3Dot( constraint->normal, b3Sub( wB, wA ) );
+				float twistSpeed = b3Dot( constraint->normal, b3Sub( b3Sub( wB, wA ), constraint->surfaceAngularVelocity ) );
 				float maxImpulse = friction * totalTwistLimit;
 				float deltaImpulse = -constraint->twistMass * twistSpeed;
 				float oldImpulse = constraint->twistImpulse;
@@ -608,7 +637,8 @@ void b3SolveContacts_Mesh( b3SolverBlock block, b3StepContext* context )
 			// Rolling resistance
 			if ( rollingResistance > 0.0f )
 			{
-				b3Vec3 deltaImpulse = b3Neg( b3MulMV( contactConstraint->rollingMass, b3Sub( wB, wA ) ) );
+				b3Vec3 deltaImpulse = b3Neg( b3MulMV( contactConstraint->rollingMass,
+					b3Sub( b3Sub( wB, wA ), constraint->surfaceAngularVelocity ) ) );
 				b3Vec3 oldImpulse = constraint->rollingImpulse;
 				constraint->rollingImpulse = b3Add( oldImpulse, deltaImpulse );
 
@@ -663,6 +693,8 @@ void b3SolveContacts_Mesh( b3SolverBlock block, b3StepContext* context )
 				}
 				deltaImpulse = b3Sub2( newImpulse, constraint->frictionImpulse );
 				constraint->frictionImpulse = newImpulse;
+				constraint->totalFrictionImpulse.x += newImpulse.x;
+				constraint->totalFrictionImpulse.y += newImpulse.y;
 
 				// Apply delta impulse
 				b3Vec3 P = b3Blend2( deltaImpulse.x, tangent1, deltaImpulse.y, tangent2 );
@@ -877,6 +909,8 @@ void b3StoreImpulses_Mesh( b3SolverBlock block, b3StepContext* context, int work
 				manifold->twistImpulse = constraint->twistImpulse;
 				manifold->frictionImpulse = b3Blend2( constraint->frictionImpulse.x, constraint->tangent1,
 													  constraint->frictionImpulse.y, constraint->tangent2 );
+				manifold->totalFrictionImpulse = b3Blend2( constraint->totalFrictionImpulse.x, constraint->tangent1,
+					constraint->totalFrictionImpulse.y, constraint->tangent2 );
 				manifold->rollingImpulse = constraint->rollingImpulse;
 
 				int count = constraint->pointCount;

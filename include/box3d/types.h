@@ -94,6 +94,22 @@ typedef bool b3CustomFilterFcn( b3ShapeId shapeIdA, b3ShapeId shapeIdB, void* co
 /// @ingroup world
 typedef bool b3PreSolveFcn( b3ShapeId shapeIdA, b3ShapeId shapeIdB, b3Pos point, b3Vec3 normal, void* context );
 
+/// Additional friction velocity of a non-dynamic body's surface, in world axes.
+/// Linear velocity is measured at the body's center of mass. It does not move geometry.
+typedef struct b3SurfaceVelocity
+{
+	b3Vec3 linear;
+	b3Vec3 angular;
+} b3SurfaceVelocity;
+
+/// Optional contact-preparation callback for static and kinematic bodies.
+/// Return zero for an ordinary surface. Must be thread-safe and must not modify the
+/// world. Called on solver workers, once per participating non-dynamic body/contact.
+/// Linear velocity is projected onto each contact tangent; it is not a normal motor.
+/// Changes do not automatically wake sleepers; the application must wake affected
+/// bodies when changing its surface settings. Callback state is not recorded.
+typedef b3SurfaceVelocity b3SurfaceVelocityFcn( b3BodyId bodyId, void* context );
+
 /// Prototype callback for overlap queries.
 /// Called for each shape found in the query.
 /// @see b3World_OverlapAABB
@@ -2840,6 +2856,9 @@ typedef struct b3Manifold
 	/// The number of contact points, will be 0 to 4
 	int pointCount;
 
+	/// Total central linear friction impulse across all substeps, applied to body B.
+	/// This is a manifold quantity, not an impulse repeated at each contact point.
+	b3Vec3 totalFrictionImpulse;
 } b3Manifold;
 
 /// Cached separating axis feature.

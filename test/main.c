@@ -52,6 +52,7 @@ extern int RecordingTest( void );
 extern int RestitutionTest( void );
 extern int SeparatingAxisTest( void );
 extern int ShapeTest( void );
+extern int SurfaceContactTest( void );
 extern int TableTest( void );
 extern int WorldTest( void );
 
@@ -131,6 +132,7 @@ int main( int argc, char** argv )
 	MAYBE_RUN_TEST( RestitutionTest );
 	MAYBE_RUN_TEST( SeparatingAxisTest );
 	MAYBE_RUN_TEST( ShapeTest );
+	MAYBE_RUN_TEST( SurfaceContactTest );
 	MAYBE_RUN_TEST( TableTest );
 	MAYBE_RUN_TEST( WorldTest );
 

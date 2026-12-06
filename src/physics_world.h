@@ -261,6 +261,9 @@ typedef struct b3World
 	b3PreSolveFcn* preSolveFcn;
 	void* preSolveContext;
 
+	b3SurfaceVelocityFcn* surfaceVelocityFcn;
+	void* surfaceVelocityContext;
+
 	b3CustomFilterFcn* customFilterFcn;
 	void* customFilterContext;
 
