@@ -73,10 +73,21 @@ excluded. Only logs from the rebuilt binaries count as validation.
 Local logs are retained under `box3d-upstream-sync.GkGVIb9W` in the local temporary
 evidence directory. No source or acceptance assertions were disabled.
 
-One exact merge candidate receives the complete cross-platform, sanitizer,
-Emscripten and sample CI matrix before promotion. Its `[skip ci]` suffix suppresses
-duplicate push builds only; the complete workflow is explicitly dispatched for
-that commit, and baseline promotion is gated on it. Final source/run identities
-and outcomes will be recorded here.
+Validated merge source: `f3f34148625d0ae93af2da24be594cd094494a8a`.
+[Complete native qualification](https://github.com/waskosky/box3d/actions/runs/47653112000)
+passed all **19 jobs**, including ASan, MSan, TSan, float/double precision,
+optimized builds, scalar ARM64, Emscripten and static/dynamic samples.
+
+The first Windows x64 ASan job reached the ten-minute job limit after passing
+the vehicle tests and most final world checks. Only that unchanged job was
+retried; it completed the full suite successfully. The other eighteen passing
+jobs were retained, no timeout/physics thresholds were relaxed, and no source
+changes were needed. The final workflow result is success (attempt 2).
+
+`main` was fast-forwarded to this exact validated merge. The merge's `[skip ci]`
+suffix suppresses duplicate push builds only; the full workflow was explicitly
+dispatched before promotion. Subsequent qualification-note edits are docs-only.
+The temporary validation branch can be retired: its source/history is preserved
+by this merge on `main`.
 
 No performance benchmark or hardware/device certification is claimed.
