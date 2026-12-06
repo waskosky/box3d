@@ -17,12 +17,14 @@ We maintain tested native fixes here without waiting for upstream acceptance.
 Upstream updates are reviewed and integrated while preserving our fixes and tests.
 This is independent of any application or engine adapter.
 
-The first downstream correction fixes the CCD impact-to-response handoff for
-small, fast bodies against thin hulls, meshes and heightfields. It is native source,
-not a consumer-side patch script, and is covered by `CCDResponseTest` (774 cases).
-Impact timing and deterministic trajectory goldens differ from uncorrected
-upstream builds; old recordings/replays are not promised to match. A corrected
-source build does not update previously embedded binaries or export templates.
+The upstream integration includes main through `c49bcc63b0a4adabab43042cdcafd6cf9d5cedf3`.
+It adopts upstream's rigid post-TOI contact response while retaining the solid
+mesh/heightfield rest offset and `CCDResponseTest` (806 response/sensor cases).
+Downstream moving-mesh bounds, body-type lifecycle guards, query APIs, awake-body
+enumeration, non-moving surface velocities and complete friction reports remain.
+See [integration notes](docs/upstream-sync.md) for API migration and validation.
+Old recordings/replays are not promised to match; a source update does not update
+previously embedded binaries or export templates.
 
 Build the native tests with samples disabled:
 
@@ -171,6 +173,8 @@ See [`docs/hello.md`](docs/hello.md) for a minimal first program.
 ## Compatibility
 
 The Box3D library and samples build and run on Windows, Linux, and Mac.
+
+Box3D only supports 64-bit desktop platforms. 32-bit builds, such as Win32, are not supported.
 
 You will need a compiler that supports C17 to build the Box3D library.
 

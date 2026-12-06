@@ -55,8 +55,8 @@ static int SurfaceAndImpulse( int geometry, b3Quat rotation, int substeps )
 		for ( int i = 0; i < count; ++i ) b3CreateHullShape( floor, &shapeDef, &plate.base );
 	}
 	def.type = b3_dynamicBody;
+	def.fixedRotation = true;
 	def.position = b3ToPos( b3RotateVector( rotation, (b3Vec3){ 2, 0.5f, 0 } ) );
-	def.motionLocks.angularX = def.motionLocks.angularY = def.motionLocks.angularZ = true;
 	b3BodyId body = b3CreateBody( world, &def );
 	b3BoxHull box = b3MakeBoxHull( 0.5f, 0.5f, 0.5f );
 	b3CreateHullShape( body, &shapeDef, &box.base );
@@ -76,14 +76,14 @@ static int SurfaceAndImpulse( int geometry, b3Quat rotation, int substeps )
 	settings.velocity.angular = b3RotateVector( rotation, (b3Vec3){ 0, 1, 0 } );
 	b3Body_SetTransform( body, def.position, rotation );
 	b3Body_SetLinearVelocity( body, b3Vec3_zero );
-	b3Body_SetMotionLocks( body, (b3MotionLocks){ 0 } );
+	b3Body_SetFixedRotation( body, false );
 	for ( int i = 0; i < 30; ++i ) b3World_Step( world, dt, substeps );
 	b3Vec3 r = b3SubPos( b3Body_GetPosition( body ), b3Body_GetPosition( floor ) );
 	ENSURE( b3Dot( b3Body_GetLinearVelocity( body ), b3Cross( settings.velocity.angular, r ) ) > 0.5f );
 	ENSURE( b3Dot( b3Body_GetAngularVelocity( body ), settings.velocity.angular ) > 0.5f );
 	// Disable the provider and measure the complete friction impulse, not the last substep.
 	b3World_SetSurfaceVelocityCallback( world, NULL, NULL );
-	b3Body_SetMotionLocks( body, def.motionLocks );
+	b3Body_SetFixedRotation( body, true );
 	b3Body_SetTransform( body, def.position, rotation );
 	for ( int i = 0; i < 30; ++i ) b3World_Step( world, dt, substeps );
 	b3Vec3 initial = b3RotateVector( rotation, (b3Vec3){ 2, 0, 0 } );

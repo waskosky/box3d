@@ -18,30 +18,30 @@
 
 // Double precision accumulates body positions in double, so the settle/sleep step and the
 // state hash differ from the float build. Both modes are internally deterministic.
-// The downstream CCD handoff changes ragdoll/mesh trajectories; keep their updated
+// The retained solid-mesh CCD correction changes ragdoll trajectories; keep the updated
 // goldens checked alongside the worker-count and SIMD-width equality assertions.
 #if defined( BOX3D_DOUBLE_PRECISION )
-#define RAGDOLL_SLEEP_STEP 368
-#define RAGDOLL_HASH 0xB2E77EF9
+#define RAGDOLL_SLEEP_STEP 428
+#define RAGDOLL_HASH 0x99253C9C
 #define WAVE_PILE_SLEEP_STEP 316
 #define WAVE_PILE_HASH 0x7CB7D931
 #define QUERY_SPAWN_SLEEP_STEP 242
 #define QUERY_SPAWN_HASH 0x489585E6
 #define QUERY_SPAWN_HIT_COUNT 59
 #define QUERY_SPAWN_QUERY_HASH 0x5B4429DC
-#define MESH_DROP_SLEEP_STEP 188
-#define MESH_DROP_HASH 0x4A875B5D
+#define MESH_DROP_SLEEP_STEP 221
+#define MESH_DROP_HASH 0x33954B85
 #else
-#define RAGDOLL_SLEEP_STEP 324
-#define RAGDOLL_HASH 0x8CDCDB2A
+#define RAGDOLL_SLEEP_STEP 375
+#define RAGDOLL_HASH 0xD09967F7
 #define WAVE_PILE_SLEEP_STEP 300
 #define WAVE_PILE_HASH 0x3155DA54
 #define QUERY_SPAWN_SLEEP_STEP 242
 #define QUERY_SPAWN_HASH 0xF3AD9BA6
 #define QUERY_SPAWN_HIT_COUNT 59
 #define QUERY_SPAWN_QUERY_HASH 0xE3271F3D
-#define MESH_DROP_SLEEP_STEP 188
-#define MESH_DROP_HASH 0x53CC9371
+#define MESH_DROP_SLEEP_STEP 221
+#define MESH_DROP_HASH 0xD1421FCF
 #endif
 
 // The goldens above pin exact values for the default four point manifold. A build that

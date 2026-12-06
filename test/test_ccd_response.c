@@ -61,9 +61,7 @@ static int run_case( int rate, int substeps, float radius, float speed, int kind
 	body_def.enableSleep = false;
 	body_def.isBullet = true;
 	body_def.linearDamping = 0;
-	body_def.motionLocks.angularX = true;
-	body_def.motionLocks.angularY = true;
-	body_def.motionLocks.angularZ = true;
+	body_def.fixedRotation = true;
 	b3BodyId body = b3CreateBody( world, &body_def );
 	shape_def.density = 1;
 	if ( kind == 0 )

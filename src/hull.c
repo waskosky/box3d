@@ -1482,7 +1482,7 @@ static bool b3HullBuilder_IsConsistent( const b3HullBuilder* b )
 	return true;
 }
 
-// todo comment
+// Determine if this hull is too thin to be usable as a collision shape.
 static bool b3HullBuilder_IsThin( const b3HullBuilder* b )
 {
 	b3QHVertex* first = (b3QHVertex*)b->vertexList.link.next;
@@ -2701,6 +2701,11 @@ b3HullData* b3CloneAndTransformHull( const b3HullData* original, b3Transform tra
 
 void b3DestroyHull( b3HullData* hull )
 {
+	if ( hull == NULL )
+	{
+		return;
+	}
+
 	b3Free( hull, hull->byteCount );
 }
 
