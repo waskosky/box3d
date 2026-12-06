@@ -848,7 +848,8 @@ B3_API b3Vec3 b3Body_GetMaxExtent( b3BodyId bodyId );
 /// The maximum extent vector from any point on the body shapes to the body origin. Conservative.
 B3_API b3Vec3 b3Body_GetMaxExtentOrigin( b3BodyId bodyId );
 
-/// Get the closest point on a body to a world target.
+/// Get the closest point in the volume of a body's sphere, capsule and hull fixtures to a world target.
+/// Returns the distance; an interior target is returned unchanged with zero distance.
 B3_API float b3Body_GetClosestPoint( b3BodyId bodyId, b3Vec3* result, b3Vec3 target );
 
 /// Cast a ray at a specific body using a specified body transform.

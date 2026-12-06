@@ -1026,8 +1026,56 @@ static int MoverTOIMatchesSweep( void )
 	return 0;
 }
 
+static int ClosestPointVolume( void )
+{
+	for ( int kind = 0; kind < 3; ++kind )
+	{
+		b3BodyId body;
+		b3WorldId world = CreateQueryWorld( &body );
+		b3Quat rotation = b3MakeQuatFromAxisAngle( (b3Vec3){ 0, 0, 1 }, 0.5f * B3_PI );
+		b3Body_SetTransform( body, (b3Pos){ 4, 3, 2 }, rotation );
+		b3ShapeDef sd = b3DefaultShapeDef();
+		if ( kind == 0 )
+		{
+			b3Sphere sphere = { .center = { 0, 1, 0 }, .radius = 2 };
+			b3CreateSphereShape( body, &sd, &sphere );
+		}
+		else if ( kind == 1 )
+		{
+			b3Capsule capsule = { .center1 = { 0, 1, -1 }, .center2 = { 0, 1, 1 }, .radius = 2 };
+			b3CreateCapsuleShape( body, &sd, &capsule );
+		}
+		else
+		{
+			b3Transform offset = b3Transform_identity;
+			offset.p.y = 1;
+			b3BoxHull hull = b3MakeTransformedBoxHull( 2, 2, 2, offset );
+			b3CreateHullShape( body, &sd, &hull.base );
+		}
+		// Rotated local center (0,1,0) is now (3,3,2). Outside, surface, inside, center.
+		for ( int i = 0; i < 4; ++i )
+		{
+			float offset = (float[]){ 5, 2, 1, 0 }[i];
+			b3Vec3 target = { 3 + offset, 3, 2 }, point;
+			float distance = b3Body_GetClosestPoint( body, &point, target );
+			ENSURE_SMALL( distance - b3MaxFloat( 0, offset - 2 ), 1e-4f );
+			ENSURE_SMALL( b3Distance( point, (b3Vec3){ 3 + b3MinFloat( offset, 2 ), 3, 2 } ), 1e-4f );
+		}
+		// A nearer core must not win over a farther core whose rounded volume is closer.
+		b3Sphere tiny = { .center = { 0, -2, 0 }, .radius = 0.1f };
+		b3CreateSphereShape( body, &sd, &tiny );
+		b3Vec3 point;
+		float distance = b3Body_GetClosestPoint( body, &point, (b3Vec3){ 5.4f, 3, 2 } );
+		ENSURE_SMALL( distance - 0.4f, 1e-4f );
+		ENSURE_SMALL( b3Distance( point, (b3Vec3){ 5, 3, 2 } ), 1e-4f );
+		b3DestroyWorld( world );
+	}
+	return 0;
+}
+
 int BodyQueryTest( void )
 {
+	RUN_SUBTEST( ClosestPointVolume );
 	RUN_SUBTEST( CastRayHitsSphere );
 	RUN_SUBTEST( CastRayMiss );
 	RUN_SUBTEST( CastRayClosestShape );

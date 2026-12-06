@@ -564,7 +564,7 @@ float b3Body_GetClosestPoint( b3BodyId bodyId, b3Vec3* result, b3Vec3 target )
 
 	// Target rides in frame A at the origin, so the relative pose of the shape in A is the body transform
 	input.transform = transform;
-	input.useRadii = false;
+	input.useRadii = true;
 
 	int shapeId = body->headShapeId;
 	while ( shapeId != B3_NULL_INDEX )
@@ -582,6 +582,13 @@ float b3Body_GetClosestPoint( b3BodyId bodyId, b3Vec3* result, b3Vec3 target )
 
 		b3SimplexCache cache = { 0 };
 		b3DistanceOutput output = b3ShapeDistance( &input, &cache, NULL, 0 );
+		// Distance witnesses stay on the perimeter even for rounded overlaps. This
+		// volume query instead returns the supplied point when it is inside any fixture.
+		if ( output.distance == 0.0f )
+		{
+			*result = target;
+			return 0.0f;
+		}
 		if ( output.distance < closestDistance )
 		{
 			closestDistance = output.distance;
