@@ -1333,6 +1333,59 @@ b3SurfaceMaterial b3Shape_GetSurfaceMaterial( b3ShapeId shapeId )
 	return b3GetShapeMaterials( shape )[0];
 }
 
+void b3Body_SetShapeSurfaceMaterial( b3BodyId bodyId, b3SurfaceMaterial surfaceMaterial )
+{
+	B3_ASSERT( b3IsValidFloat( surfaceMaterial.friction ) && surfaceMaterial.friction >= 0.0f );
+	B3_ASSERT( b3IsValidFloat( surfaceMaterial.restitution ) && surfaceMaterial.restitution >= 0.0f );
+	B3_ASSERT( b3IsValidFloat( surfaceMaterial.rollingResistance ) && surfaceMaterial.rollingResistance >= 0.0f );
+	B3_ASSERT( b3IsValidVec3( surfaceMaterial.tangentVelocity ) );
+
+	b3World* world = b3GetUnlockedWorld( bodyId.world0 );
+	if ( world == NULL )
+	{
+		return;
+	}
+
+	b3Body* body = b3GetBodyFullId( world, bodyId );
+	bool updated = false;
+	bool hasCompound = false;
+	for ( int i = body->headShapeId; i != B3_NULL_INDEX; )
+	{
+		b3Shape* shape = b3Array_Get( world->shapes, i );
+		if ( shape->type == b3_compoundShape )
+		{
+			hasCompound = true;
+		}
+		else
+		{
+			// Write existing per-shape ops so recordings stay compatible.
+			b3ShapeId id = { i + 1, world->worldId, shape->generation };
+			B3_REC( world, ShapeSetSurfaceMaterial, id, surfaceMaterial );
+			b3GetShapeMaterials( shape )[0] = surfaceMaterial;
+			updated = true;
+		}
+		i = shape->nextShapeId;
+	}
+
+	if ( updated == false )
+	{
+		return;
+	}
+
+	// Invalidate each affected contact once, without destroying pairs or waking islands.
+	for ( int key = body->headContactKey; key != B3_NULL_INDEX; )
+	{
+		b3Contact* contact = b3Array_Get( world->contacts, key >> 1 );
+		int edge = key & 1;
+		int shapeId = edge == 0 ? contact->shapeIdA : contact->shapeIdB;
+		if ( hasCompound == false || b3Array_Get( world->shapes, shapeId )->type != b3_compoundShape )
+		{
+			contact->flags &= ~b3_relativeTransformValid;
+		}
+		key = contact->edges[edge].nextKey;
+	}
+}
+
 int b3Shape_GetMeshMaterialCount( b3ShapeId shapeId )
 {
 	b3World* world = b3GetWorld( shapeId.world0 );

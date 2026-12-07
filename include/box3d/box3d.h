@@ -828,6 +828,12 @@ B3_API int b3Body_GetShapeCount( b3BodyId bodyId );
 /// @returns the number of shape ids stored in the user array
 B3_API int b3Body_GetShapes( b3BodyId bodyId, b3ShapeId* shapeArray, int capacity );
 
+/// Set the base surface material of every attached shape in one pass. Additional mesh
+/// materials and baked compounds are unchanged. Existing contacts refresh their material
+/// when next evaluated. This does not wake bodies.
+/// @see b3Shape_SetSurfaceMaterial
+B3_API void b3Body_SetShapeSurfaceMaterial( b3BodyId bodyId, b3SurfaceMaterial surfaceMaterial );
+
 /// Get the number of joints on this body
 B3_API int b3Body_GetJointCount( b3BodyId bodyId );
 

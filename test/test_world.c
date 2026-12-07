@@ -765,6 +765,72 @@ static int TestCompoundContactMaterials( void )
 	return 0;
 }
 
+static int TestBodyShapeSurfaceMaterial( void )
+{
+	b3WorldDef worldDef = b3DefaultWorldDef();
+	worldDef.enableSleep = false;
+	b3WorldId world = b3CreateWorld( &worldDef );
+	b3Recording* recording = b3CreateRecording( 0 );
+	b3World_StartRecording( world, recording );
+
+	b3BodyDef bodyDef = b3DefaultBodyDef();
+	b3BodyId floor = b3CreateBody( world, &bodyDef );
+	b3ShapeDef shapeDef = b3DefaultShapeDef();
+	b3ShapeId floors[2];
+	for ( int i = 0; i < 2; ++i )
+	{
+		float x = 4.0f * i;
+		b3BoxHull pad = b3MakeOffsetBoxHull( 1.0f, 0.5f, 1.0f, (b3Vec3){ x, -0.5f, 0.0f } );
+		floors[i] = b3CreateHullShape( floor, &shapeDef, &pad.base );
+	}
+
+	bodyDef.type = b3_dynamicBody;
+	b3BoxHull box = b3MakeCubeHull( 0.5f );
+	for ( int i = 0; i < 2; ++i )
+	{
+		bodyDef.position = (b3Pos){ 4.0f * i, 0.5f, 0.0f };
+		b3BodyId crate = b3CreateBody( world, &bodyDef );
+		b3CreateHullShape( crate, &shapeDef, &box.base );
+	}
+
+	for ( int i = 0; i < 30; ++i )
+	{
+		b3World_Step( world, 1.0f / 60.0f, 4 );
+	}
+	ENSURE( b3World_GetCounters( world ).recycledContactCount == 2 );
+
+	b3SurfaceMaterial material = b3DefaultSurfaceMaterial();
+	material.friction = 0.875f;
+	material.restitution = 0.25f;
+	material.userMaterialId = 42;
+	b3Body_SetShapeSurfaceMaterial( floor, material );
+	for ( int i = 0; i < 2; ++i )
+	{
+		b3SurfaceMaterial observed = b3Shape_GetSurfaceMaterial( floors[i] );
+		ENSURE( observed.friction == material.friction && observed.restitution == material.restitution );
+		ENSURE( observed.userMaterialId == material.userMaterialId );
+	}
+	b3World_Step( world, 1.0f / 60.0f, 4 );
+	ENSURE( b3World_GetCounters( world ).recycledContactCount == 0 );
+	b3ContactData contacts[2];
+	ENSURE( b3Body_GetContactData( floor, contacts, 2 ) == 2 );
+	b3World_StopRecording( world );
+	b3DestroyWorld( world );
+
+	b3RecPlayer* player = b3CreatePlayer( b3Recording_GetData( recording ), b3Recording_GetSize( recording ), 1 );
+	ENSURE( player != NULL );
+	b3RecPlayer_SeekFrame( player, 31 );
+	ENSURE( b3RecPlayer_HasDiverged( player ) == false );
+	ENSURE( b3Body_GetShapes( b3RecPlayer_GetBodyId( player, 0 ), floors, 2 ) == 2 );
+	for ( int i = 0; i < 2; ++i )
+	{
+		ENSURE( b3Shape_GetSurfaceMaterial( floors[i] ).userMaterialId == material.userMaterialId );
+	}
+	b3DestroyPlayer( player );
+	b3DestroyRecording( recording );
+	return 0;
+}
+
 static int TestSetWorkerCount( void )
 {
 	b3WorldDef worldDef = b3DefaultWorldDef();
@@ -2184,6 +2250,7 @@ int WorldTest( void )
 	RUN_SUBTEST( TestHitEvents );
 	RUN_SUBTEST( TestCompoundHitEvents );
 	RUN_SUBTEST( TestCompoundContactMaterials );
+	RUN_SUBTEST( TestBodyShapeSurfaceMaterial );
 	RUN_SUBTEST( TestOverflowColorPile );
 	RUN_SUBTEST( TestOverflowColorLarge );
 	RUN_SUBTEST( SetBulletDriftTest );
