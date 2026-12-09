@@ -718,6 +718,32 @@ static int TestCreateJointClearsContacts( void )
 	return 0;
 }
 
+static int TestDestroyLastCollisionBlocker( void )
+{
+	JointFixture f = CreateJointFixture();
+	b3BoxHull box = b3MakeOffsetBoxHull( 0.5f, 0.5f, 0.5f, (b3Vec3){ 0.0f, 4.4f, 0.0f } );
+	b3ShapeDef shapeDef = b3DefaultShapeDef();
+	b3CreateHullShape( f.groundId, &shapeDef, &box.base );
+	b3FilterJointDef def = b3DefaultFilterJointDef();
+	SetCommonFrames( &def.base, &f );
+	def.base.collideConnected = false;
+	b3JointId a = b3CreateFilterJoint( f.worldId, &def );
+	b3JointId b = b3CreateFilterJoint( f.worldId, &def );
+
+	b3World_Step( f.worldId, 1.0f / 60.0f, 4 );
+	ENSURE( b3Body_GetContactCapacity( f.bodyId ) == 0 );
+	b3DestroyJoint( a, true );
+	b3World_Step( f.worldId, 1.0f / 60.0f, 4 );
+	ENSURE( b3Body_GetContactCapacity( f.bodyId ) == 0 );
+	b3DestroyJoint( b, true );
+	b3World_Step( f.worldId, 1.0f / 60.0f, 4 );
+	b3ContactData contact;
+	ENSURE( b3Body_GetContactData( f.bodyId, &contact, 1 ) == 1 );
+
+	b3DestroyWorld( f.worldId );
+	return 0;
+}
+
 // Issue #164: a joint with no dynamic body lives in the static set even when one body is an awake
 // kinematic. Disabling and enabling that body has to respect this, whether the joint was created
 // that way or got there through body type changes.
@@ -791,6 +817,7 @@ int JointTest( void )
 	RUN_SUBTEST( TestWeldJoint );
 	RUN_SUBTEST( TestWheelJoint );
 	RUN_SUBTEST( TestCreateJointClearsContacts );
+	RUN_SUBTEST( TestDestroyLastCollisionBlocker );
 	RUN_SUBTEST( TestNonDynamicJointDisable );
 
 	return 0;

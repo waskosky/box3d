@@ -1152,7 +1152,7 @@ B3_API void b3Shape_ApplyWind( b3ShapeId shapeId, b3Vec3 wind, float drag, float
  * @{
  */
 
-/// Destroy a joint
+/// Destroy a joint. If it was the last joint blocking collision, the broad phase rechecks the pair.
 B3_API void b3DestroyJoint( b3JointId jointId, bool wakeAttached );
 
 /// Joint identifier validation. Provides validation for up to 64K allocations.
