@@ -1117,6 +1117,21 @@ void b3DestroyJointInternal( b3World* world, b3Joint* joint, bool wakeBodies )
 	b3ValidateSolverSets( world );
 }
 
+static void b3RequeryConnectedBodies( b3World* world, const b3Body* bodyA, const b3Body* bodyB )
+{
+	// One body is enough to discover the pair. Prefer the one with fewer proxies.
+	int shapeId = bodyA->shapeCount < bodyB->shapeCount ? bodyA->headShapeId : bodyB->headShapeId;
+	while ( shapeId != B3_NULL_INDEX )
+	{
+		const b3Shape* shape = b3Array_Get( world->shapes, shapeId );
+		if ( shape->proxyKey != B3_NULL_INDEX )
+		{
+			b3BroadPhase_MarkProxyMovedSerial( &world->broadPhase, shape->proxyKey );
+		}
+		shapeId = shape->nextShapeId;
+	}
+}
+
 void b3DestroyJoint( b3JointId jointId, bool wakeAttached )
 {
 	b3World* world = b3GetWorld( jointId.world0 );
@@ -1128,8 +1143,23 @@ void b3DestroyJoint( b3JointId jointId, bool wakeAttached )
 	B3_REC( world, DestroyJoint, jointId, wakeAttached );
 
 	b3Joint* joint = b3GetJointFullId( world, jointId );
-
+	bool checkCollision = joint->collideConnected == false && joint->setIndex != b3_disabledSet;
+	int bodyIdA = joint->edges[0].bodyId;
+	int bodyIdB = joint->edges[1].bodyId;
 	b3DestroyJointInternal( world, joint, wakeAttached );
+
+	// A stationary pair may have been rejected on its last broad-phase pass.
+	// Re-query only after removing the last blocker. Body destruction uses the
+	// internal path and does not need to check disappearing shapes.
+	if ( checkCollision )
+	{
+		b3Body* bodyA = b3Array_Get( world->bodies, bodyIdA );
+		b3Body* bodyB = b3Array_Get( world->bodies, bodyIdB );
+		if ( b3ShouldBodiesCollide( world, bodyA, bodyB ) )
+		{
+			b3RequeryConnectedBodies( world, bodyA, bodyB );
+		}
+	}
 }
 
 b3JointType b3Joint_GetType( b3JointId jointId )
@@ -1220,23 +1250,7 @@ void b3Joint_SetCollideConnected( b3JointId jointId, bool shouldCollide )
 
 	if ( shouldCollide )
 	{
-		// need to tell the broad-phase to look for new pairs for one of the
-		// two bodies. Pick the one with the fewest shapes.
-		int shapeCountA = bodyA->shapeCount;
-		int shapeCountB = bodyB->shapeCount;
-
-		int shapeId = shapeCountA < shapeCountB ? bodyA->headShapeId : bodyB->headShapeId;
-		while ( shapeId != B3_NULL_INDEX )
-		{
-			b3Shape* shape = b3Array_Get( world->shapes, shapeId );
-
-			if ( shape->proxyKey != B3_NULL_INDEX )
-			{
-				b3BroadPhase_MarkProxyMovedSerial( &world->broadPhase, shape->proxyKey );
-			}
-
-			shapeId = shape->nextShapeId;
-		}
+		b3RequeryConnectedBodies( world, bodyA, bodyB );
 	}
 	else
 	{
