@@ -1474,6 +1474,49 @@ static void b3ResetProxy( b3World* world, b3Shape* shape, bool wakeBodies, bool 
 	b3ValidateSolverSets( world );
 }
 
+static bool b3FiltersEqual( b3Filter a, b3Filter b )
+{
+	return a.categoryBits == b.categoryBits && a.maskBits == b.maskBits && a.groupIndex == b.groupIndex;
+}
+
+static void b3UpdateProxyFilter( b3World* world, b3Shape* shape, b3Filter filter )
+{
+	int proxyKey = shape->proxyKey;
+	if ( proxyKey != B3_NULL_INDEX && filter.categoryBits != shape->filter.categoryBits )
+	{
+		b3BodyType proxyType = B3_PROXY_TYPE( proxyKey );
+		int proxyId = B3_PROXY_ID( proxyKey );
+		b3DynamicTree_SetCategoryBits( world->broadPhase.trees + proxyType, proxyId, filter.categoryBits );
+	}
+	shape->filter = filter;
+}
+
+static void b3RemoveRejectedContacts( b3World* world, b3Body* body, int shapeId )
+{
+	int key = body->headContactKey;
+	while ( key != B3_NULL_INDEX )
+	{
+		b3Contact* contact = b3Array_Get( world->contacts, key >> 1 );
+		int edge = key & 1;
+		key = contact->edges[edge].nextKey;
+
+		int attachedId = edge == 0 ? contact->shapeIdA : contact->shapeIdB;
+		if ( attachedId != shapeId )
+		{
+			continue;
+		}
+		const b3Shape* a = b3Array_Get( world->shapes, contact->shapeIdA );
+		const b3Shape* b = b3Array_Get( world->shapes, contact->shapeIdB );
+		// Custom filters can depend on the edited state. Recheck them at the
+		// normal broad-phase stage, not inside the setter.
+		bool hasCustomFilter = world->customFilterFcn != NULL && ( ( a->flags | b->flags ) & b3_enableCustomFiltering );
+		if ( hasCustomFilter || b3ShouldShapesCollide( a->filter, b->filter ) == false )
+		{
+			b3DestroyContact( world, contact, true );
+		}
+	}
+}
+
 void b3Shape_SetFilter( b3ShapeId shapeId, b3Filter filter, bool invokeContacts )
 {
 	b3World* world = b3GetUnlockedWorld( shapeId.world0 );
@@ -1485,29 +1528,26 @@ void b3Shape_SetFilter( b3ShapeId shapeId, b3Filter filter, bool invokeContacts 
 	B3_REC( world, ShapeSetFilter, shapeId, filter, invokeContacts );
 
 	b3Shape* shape = b3GetShape( world, shapeId );
-	if ( filter.maskBits == shape->filter.maskBits && filter.categoryBits == shape->filter.categoryBits &&
-		 filter.groupIndex == shape->filter.groupIndex )
+	if ( b3FiltersEqual( shape->filter, filter ) )
 	{
 		return;
 	}
 
-	shape->filter = filter;
+	b3UpdateProxyFilter( world, shape, filter );
 
-	if ( invokeContacts )
+	if ( invokeContacts && shape->proxyKey != B3_NULL_INDEX && shape->sensorIndex == B3_NULL_INDEX )
 	{
 		world->locked = true;
-		bool wakeBodies = true;
-
-		// If the category bits change, I need to destroy the proxy because it affects the tree sorting.
-		bool destroyProxy = filter.categoryBits == shape->filter.categoryBits;
-
-		// need to wake bodies because a filter change may destroy contacts
-		b3ResetProxy( world, shape, wakeBodies, destroyProxy );
+		b3Body* body = b3Array_Get( world->bodies, shape->bodyId );
+		b3RemoveRejectedContacts( world, body, shape->id );
+		// The geometry and AABB did not change. Revisit stationary overlaps
+		// to find newly eligible pairs without removing the existing proxy.
+		b3BroadPhase_MarkProxyMovedSerial( &world->broadPhase, shape->proxyKey );
+		b3ValidateSolverSets( world );
 		world->locked = false;
 	}
 
-	// note: this does not immediately update sensor overlaps. Instead sensor
-	// overlaps are updated the next time step
+	// Sensor overlaps are updated the next step.
 }
 
 void b3Shape_EnableSensorEvents( b3ShapeId shapeId, bool flag )
