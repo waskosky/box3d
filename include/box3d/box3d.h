@@ -1016,12 +1016,12 @@ B3_API b3SurfaceMaterial b3Shape_GetMeshSurfaceMaterial( b3ShapeId shapeId, int 
 /// Get the shape filter
 B3_API b3Filter b3Shape_GetFilter( b3ShapeId shapeId );
 
-/// Set the current filter. This is almost as expensive as recreating the shape.
+/// Set the current filter and update query categories in place.
 /// @see b3ShapeDef::filter
 /// @param shapeId the shape
 /// @param filter the new filter
-/// @param invokeContacts if true then the shape will have all contacts recomputed the next time
-/// step (expensive)
+/// @param invokeContacts if true, discard rejected contacts and look for newly allowed overlaps
+/// on the next step. Existing eligible contacts are kept unless they use a custom filter.
 B3_API void b3Shape_SetFilter( b3ShapeId shapeId, b3Filter filter, bool invokeContacts );
 
 /// Enable sensor events for this shape. Only applies to kinematic and dynamic bodies. Ignored for
