@@ -962,6 +962,11 @@ static void b3RecDispatch_BodySetSafetyFactor( const b3RecArgs_BodySetSafetyFact
 	b3Body_SetSafetyFactor( b3RecMakeBodyId( rdr, a->body ), a->value );
 }
 
+static void b3RecDispatch_BodySetShapeFilter( const b3RecArgs_BodySetShapeFilter* a, b3RecReader* rdr )
+{
+	b3Body_SetShapeFilter( b3RecMakeBodyId( rdr, a->body ), a->filter );
+}
+
 static void b3RecDispatch_BodyDisable( const b3RecArgs_BodyDisable* a, b3RecReader* rdr )
 {
 	b3Body_Disable( b3RecMakeBodyId( rdr, a->body ) );

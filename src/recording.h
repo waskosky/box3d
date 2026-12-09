@@ -51,8 +51,8 @@ typedef struct b3World b3World;
 #define B3_REC_VERSION_MAJOR 6
 
 // Minor tracks op-stream additions that keep the 48 byte header shape.
-// Minor version 7 made the contact body sim locators persistent
-#define B3_REC_VERSION_MINOR 11
+// Minor version 12 adds the atomic body-wide shape filter operation.
+#define B3_REC_VERSION_MINOR 12
 
 // File header, fixed 48 bytes. Contains the registry locator so the player
 // can load geometry before replaying any ops.

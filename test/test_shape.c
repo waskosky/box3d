@@ -1019,10 +1019,12 @@ static int ShapeLiveFilterTest( void )
 	b3WorldId worldId = b3CreateWorld( &worldDef );
 	b3BodyDef bodyDef = b3DefaultBodyDef();
 	b3BodyId floorId = b3CreateBody( worldId, &bodyDef );
-	b3BoxHull floorHull = b3MakeBoxHull( 5.0f, 0.5f, 5.0f );
+	b3BoxHull floorHull = b3MakeBoxHull( 1.5f, 0.5f, 1.5f );
 	b3ShapeDef shapeDef = b3DefaultShapeDef();
 	shapeDef.enableContactEvents = true;
 	b3ShapeId floorShape = b3CreateHullShape( floorId, &shapeDef, &floorHull.base );
+	b3BoxHull pad = b3MakeOffsetBoxHull( 1.5f, 0.5f, 1.5f, (b3Vec3){ 4.0f, 0.0f, 0.0f } );
+	b3ShapeId otherShape = b3CreateHullShape( floorId, &shapeDef, &pad.base );
 
 	bodyDef.type = b3_dynamicBody;
 	bodyDef.position = (b3Pos){ 0.0f, 1.0f, 0.0f };
@@ -1030,6 +1032,10 @@ static int ShapeLiveFilterTest( void )
 	shapeDef.filter.groupIndex = -7;
 	b3BoxHull crateHull = b3MakeCubeHull( 0.5f );
 	b3CreateHullShape( crateId, &shapeDef, &crateHull.base );
+	bodyDef.position.x = 4.0f;
+	b3BodyId otherCrate = b3CreateBody( worldId, &bodyDef );
+	shapeDef.filter.groupIndex = -8;
+	b3CreateHullShape( otherCrate, &shapeDef, &crateHull.base );
 
 	float dt = 1.0f / 60.0f;
 	for ( int i = 0; i < 10; ++i )
@@ -1037,8 +1043,11 @@ static int ShapeLiveFilterTest( void )
 		b3World_Step( worldId, dt, 4 );
 	}
 	b3Body_SetAwake( crateId, false );
+	b3Body_SetAwake( otherCrate, false );
 	ENSURE( b3Body_IsAwake( crateId ) == false );
 	b3ContactData contact;
+	ENSURE( b3Body_GetContactData( otherCrate, &contact, 1 ) == 1 );
+	b3ContactId otherContact = contact.contactId;
 	ENSURE( b3Body_GetContactData( crateId, &contact, 1 ) == 1 );
 	b3ContactId contactId = contact.contactId;
 
@@ -1056,17 +1065,21 @@ static int ShapeLiveFilterTest( void )
 	b3Shape_SetFilter( floorShape, filter, false );
 	b3QueryFilter query = b3DefaultQueryFilter();
 	query.maskBits = 4;
-	b3RayResult hit = b3World_CastRayClosest( worldId, (b3Pos){ 2.0f, 2.0f, 0.0f }, (b3Vec3){ 0.0f, -4.0f, 0.0f }, query );
+	b3RayResult hit = b3World_CastRayClosest( worldId, (b3Pos){ 1.0f, 2.0f, 0.0f }, (b3Vec3){ 0.0f, -4.0f, 0.0f }, query );
 	ENSURE( hit.hit && B3_ID_EQUALS( hit.shapeId, floorShape ) );
 	ENSURE( b3Contact_IsValid( contactId ) && b3Body_IsAwake( crateId ) == false );
 
-	// The negative group rejects the same pair even though its masks still match.
-	// Restore the group before stepping: the AABBs never move to rediscover it.
+	// Edit both pads at once: the negative group rejects just one pair
+	// even though its masks still match. The other pair stays asleep.
 	filter.groupIndex = -7;
-	b3Shape_SetFilter( floorShape, filter, true );
+	b3Body_SetShapeFilter( floorId, filter );
 	ENSURE( b3Contact_IsValid( contactId ) == false && b3Body_IsAwake( crateId ) );
+	ENSURE( b3Shape_GetFilter( otherShape ).categoryBits == filter.categoryBits );
+	ENSURE( b3Shape_GetFilter( otherShape ).groupIndex == -7 );
+	ENSURE( b3Contact_IsValid( otherContact ) && b3Body_IsAwake( otherCrate ) == false );
+	// Restore the group before stepping: the AABBs never move to rediscover it.
 	filter.groupIndex = 0;
-	b3Shape_SetFilter( floorShape, filter, true );
+	b3Body_SetShapeFilter( floorId, filter );
 	b3World_Step( worldId, dt, 4 );
 	ENSURE( b3Body_GetContactData( crateId, &contact, 1 ) == 1 );
 

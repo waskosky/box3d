@@ -1705,6 +1705,8 @@ static int AllOps( void )
 			b3Body_ApplyLinearImpulseToCenter( capsuleBodyId, (b3Vec3){ 2.0f, 0.0f, 0.0f }, true );
 			b3Body_SetGravityScale( bodyId, 1.0f );
 			b3Body_SetSafetyFactor( fastId, 0.4f );
+			shapeFilter.categoryBits = 0x4;
+			b3Body_SetShapeFilter( boxBodyId, shapeFilter );
 			b3MoverJoint_SetMaxVelocityForce( moverJointId, 60.0f );
 		}
 
@@ -1790,6 +1792,10 @@ static int AllOps( void )
 		ENSURE( b3RecPlayer_IsAtEnd( player ) );
 		ENSURE( b3RecPlayer_HasDiverged( player ) == false );
 		ENSURE( b3RecPlayer_GetKeyframeBytes( player ) > 0 );
+		b3BodyId replayedBox = b3RecPlayer_GetBodyId( player, boxBodyId.index1 - 1 );
+		b3ShapeId replayedShape;
+		ENSURE( b3Body_IsValid( replayedBox ) && b3Body_GetShapes( replayedBox, &replayedShape, 1 ) == 1 );
+		ENSURE( b3Shape_GetFilter( replayedShape ).categoryBits == 0x4 );
 
 		// Seek back onto the frame 4 keyframe, then skip forward onto the frame 8 keyframe. Each
 		// restore rebuilds the compound from the registry, so a ray must still reach its tree and
