@@ -1491,8 +1491,9 @@ static void b3UpdateProxyFilter( b3World* world, b3Shape* shape, b3Filter filter
 	shape->filter = filter;
 }
 
-static void b3RemoveRejectedContacts( b3World* world, b3Body* body, int shapeId )
+static void b3RemoveRejectedContacts( b3World* world, b3Body* body, int shapeId, b3Filter filter )
 {
+	bool hasFilterCallback = world->customFilterFcn != NULL;
 	int key = body->headContactKey;
 	while ( key != B3_NULL_INDEX )
 	{
@@ -1501,16 +1502,21 @@ static void b3RemoveRejectedContacts( b3World* world, b3Body* body, int shapeId 
 		key = contact->edges[edge].nextKey;
 
 		int attachedId = edge == 0 ? contact->shapeIdA : contact->shapeIdB;
-		if ( attachedId != shapeId )
+		if ( shapeId != B3_NULL_INDEX && attachedId != shapeId )
 		{
 			continue;
 		}
-		const b3Shape* a = b3Array_Get( world->shapes, contact->shapeIdA );
-		const b3Shape* b = b3Array_Get( world->shapes, contact->shapeIdB );
+		const b3Shape* attached = b3Array_Get( world->shapes, attachedId );
+		if ( shapeId == B3_NULL_INDEX && b3FiltersEqual( attached->filter, filter ) )
+		{
+			continue;
+		}
+		int otherId = edge == 0 ? contact->shapeIdB : contact->shapeIdA;
+		const b3Shape* other = b3Array_Get( world->shapes, otherId );
 		// Custom filters can depend on the edited state. Recheck them at the
 		// normal broad-phase stage, not inside the setter.
-		bool hasCustomFilter = world->customFilterFcn != NULL && ( ( a->flags | b->flags ) & b3_enableCustomFiltering );
-		if ( hasCustomFilter || b3ShouldShapesCollide( a->filter, b->filter ) == false )
+		bool hasCustomFilter = hasFilterCallback && ( ( attached->flags | other->flags ) & b3_enableCustomFiltering );
+		if ( hasCustomFilter || b3ShouldShapesCollide( filter, other->filter ) == false )
 		{
 			b3DestroyContact( world, contact, true );
 		}
@@ -1539,7 +1545,7 @@ void b3Shape_SetFilter( b3ShapeId shapeId, b3Filter filter, bool invokeContacts 
 	{
 		world->locked = true;
 		b3Body* body = b3Array_Get( world->bodies, shape->bodyId );
-		b3RemoveRejectedContacts( world, body, shape->id );
+		b3RemoveRejectedContacts( world, body, shape->id, filter );
 		// The geometry and AABB did not change. Revisit stationary overlaps
 		// to find newly eligible pairs without removing the existing proxy.
 		b3BroadPhase_MarkProxyMovedSerial( &world->broadPhase, shape->proxyKey );
@@ -1548,6 +1554,52 @@ void b3Shape_SetFilter( b3ShapeId shapeId, b3Filter filter, bool invokeContacts 
 	}
 
 	// Sensor overlaps are updated the next step.
+}
+
+void b3Body_SetShapeFilter( b3BodyId bodyId, b3Filter filter )
+{
+	b3World* world = b3GetUnlockedWorld( bodyId.world0 );
+	if ( world == NULL )
+	{
+		return;
+	}
+
+	b3Body* body = b3GetBodyFullId( world, bodyId );
+	int first = body->headShapeId;
+	while ( first != B3_NULL_INDEX )
+	{
+		const b3Shape* shape = b3Array_Get( world->shapes, first );
+		if ( b3FiltersEqual( shape->filter, filter ) == false )
+		{
+			break;
+		}
+		first = shape->nextShapeId;
+	}
+	if ( first == B3_NULL_INDEX )
+	{
+		return;
+	}
+
+	B3_REC( world, BodySetShapeFilter, bodyId, filter );
+	world->locked = true;
+	// The contact list belongs to the body, not to each fixture. Use the new
+	// filter for the attached side while its old value still identifies edits.
+	b3RemoveRejectedContacts( world, body, B3_NULL_INDEX, filter );
+	for ( int i = first; i != B3_NULL_INDEX; )
+	{
+		b3Shape* shape = b3Array_Get( world->shapes, i );
+		if ( b3FiltersEqual( shape->filter, filter ) == false )
+		{
+			b3UpdateProxyFilter( world, shape, filter );
+			if ( shape->proxyKey != B3_NULL_INDEX && shape->sensorIndex == B3_NULL_INDEX )
+			{
+				b3BroadPhase_MarkProxyMovedSerial( &world->broadPhase, shape->proxyKey );
+			}
+		}
+		i = shape->nextShapeId;
+	}
+	b3ValidateSolverSets( world );
+	world->locked = false;
 }
 
 void b3Shape_EnableSensorEvents( b3ShapeId shapeId, bool flag )

@@ -834,6 +834,10 @@ B3_API int b3Body_GetShapes( b3BodyId bodyId, b3ShapeId* shapeArray, int capacit
 /// @see b3Shape_SetSurfaceMaterial
 B3_API void b3Body_SetShapeSurfaceMaterial( b3BodyId bodyId, b3SurfaceMaterial surfaceMaterial );
 
+/// Set every attached shape's filter, checking existing contacts once for the whole body.
+/// Rules for changed shapes are the same as b3Shape_SetFilter(..., true).
+B3_API void b3Body_SetShapeFilter( b3BodyId bodyId, b3Filter filter );
+
 /// Get the number of joints on this body
 B3_API int b3Body_GetJointCount( b3BodyId bodyId );
 
