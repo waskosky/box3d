@@ -54,6 +54,11 @@ void b3MotionLockJoint_EnableAngularLock( b3JointId jointId, bool flag )
 	{
 		joint->lockRotationXY = flag;
 		joint->angularImpulse = (b3Vec2){ 0.0f, 0.0f };
+		if ( flag )
+		{
+			joint->angularVelocityMask = 0;
+			joint->angularVelocityImpulse = b3Vec3_zero;
+		}
 	}
 }
 
@@ -61,6 +66,32 @@ bool b3MotionLockJoint_IsAngularLockEnabled( b3JointId jointId )
 {
 	b3JointSim* base = b3GetJointSimCheckType( jointId, b3_motionLockJoint );
 	return base->motionLockJoint.lockRotationXY;
+}
+
+void b3MotionLockJoint_SetAngularVelocityMask( b3JointId jointId, int axisMask )
+{
+	B3_CHECK_INPUT( 0 <= axisMask && axisMask < 8 );
+	b3World* world = b3GetUnlockedWorld( jointId.world0 );
+	if ( world == NULL )
+	{
+		return;
+	}
+
+	b3JointSim* base = b3GetJointSimCheckType( jointId, b3_motionLockJoint );
+	b3MotionLockJoint* joint = &base->motionLockJoint;
+	if ( joint->angularVelocityMask == axisMask )
+	{
+		return;
+	}
+
+	B3_REC( world, MotionLockJointSetAngularVelocityMask, jointId, axisMask );
+	joint->angularVelocityMask = (uint8_t)axisMask;
+	joint->angularVelocityImpulse = b3Vec3_zero;
+	if ( axisMask != 0 )
+	{
+		joint->lockRotationXY = false;
+		joint->angularImpulse = (b3Vec2){ 0.0f, 0.0f };
+	}
 }
 
 b3Vec3 b3GetMotionLockJointForce( b3World* world, b3JointSim* base )
@@ -74,6 +105,13 @@ b3Vec3 b3GetMotionLockJointForce( b3World* world, b3JointSim* base )
 b3Vec3 b3GetMotionLockJointTorque( b3World* world, b3JointSim* base )
 {
 	b3MotionLockJoint* joint = &base->motionLockJoint;
+	if ( joint->angularVelocityMask != 0 )
+	{
+		b3Quat rotationA = b3GetBodyTransform( world, base->bodyIdA ).q;
+		b3Quat frameA = b3MulQuat( rotationA, base->localFrameA.q );
+		return b3MulSV( world->inv_h, b3RotateVector( frameA, joint->angularVelocityImpulse ) );
+	}
+
 	b3Vec3 impulse = b3Blend2( joint->angularImpulse.x, joint->perpAxisX, joint->angularImpulse.y, joint->perpAxisY );
 	return b3MulSV( world->inv_h, impulse );
 }
@@ -164,6 +202,11 @@ void b3PrepareMotionLockJoint( b3JointSim* base, b3StepContext* context )
 	{
 		joint->angularImpulse = (b3Vec2){ 0.0f, 0.0f };
 	}
+
+	if ( base->fixedRotation || context->enableWarmStarting == false )
+	{
+		joint->angularVelocityImpulse = b3Vec3_zero;
+	}
 }
 
 void b3WarmStartMotionLockJoint( b3JointSim* base, b3StepContext* context )
@@ -191,6 +234,12 @@ void b3WarmStartMotionLockJoint( b3JointSim* base, b3StepContext* context )
 
 	b3Vec3 angularImpulse =
 		b3Blend2( joint->angularImpulse.x, joint->perpAxisX, joint->angularImpulse.y, joint->perpAxisY );
+	if ( joint->angularVelocityMask != 0 )
+	{
+		b3Quat quatA = b3MulQuat( stateA->deltaRotation, joint->frameA.q );
+		angularImpulse = b3RotateVector( quatA, joint->angularVelocityImpulse );
+	}
+
 	b3Vec3 LA = b3Add( b3Cross( b3Add( rA, d ), P ), angularImpulse );
 	b3Vec3 LB = b3Add( b3Cross( rB, P ), angularImpulse );
 
@@ -280,6 +329,38 @@ void b3SolveMotionLockJoint( b3JointSim* base, b3StepContext* context, bool useB
 		joint->angularImpulse = b3Add2( oldImpulse, impulse );
 
 		b3Vec3 angularImpulse = b3Blend2( impulse.x, perpAxisX, impulse.y, perpAxisY );
+		wA = b3Sub( wA, b3MulMV( iA, angularImpulse ) );
+		wB = b3Add( wB, b3MulMV( iB, angularImpulse ) );
+	}
+	else if ( joint->angularVelocityMask != 0 && base->fixedRotation == false )
+	{
+		// Solve only the selected rows of the angular effective mass. The
+		// unconstrained rows have identity there and a zero right-hand side.
+		b3Matrix3 frame = b3MakeMatrixFromQuat( quatA );
+		b3Matrix3 frameT = b3Transpose( frame );
+		b3Matrix3 k = b3MulMM( frameT, b3MulMM( b3AddMM( iA, iB ), frame ) );
+		b3Vec3 rhs = b3MulMV( frameT, b3Sub( wA, wB ) );
+		uint8_t mask = joint->angularVelocityMask;
+		if ( ( mask & 1 ) == 0 )
+		{
+			k.cx = b3Vec3_axisX;
+			k.cy.x = k.cz.x = rhs.x = 0.0f;
+		}
+		if ( ( mask & 2 ) == 0 )
+		{
+			k.cy = b3Vec3_axisY;
+			k.cx.y = k.cz.y = rhs.y = 0.0f;
+		}
+		if ( ( mask & 4 ) == 0 )
+		{
+			k.cz = b3Vec3_axisZ;
+			k.cx.z = k.cy.z = rhs.z = 0.0f;
+		}
+
+		// Velocity-only: no reference angle, position error or spring bias.
+		b3Vec3 impulse = b3Solve3( k, rhs );
+		joint->angularVelocityImpulse = b3Add( joint->angularVelocityImpulse, impulse );
+		b3Vec3 angularImpulse = b3MulMV( frame, impulse );
 		wA = b3Sub( wA, b3MulMV( iA, angularImpulse ) );
 		wB = b3Add( wB, b3MulMV( iB, angularImpulse ) );
 	}

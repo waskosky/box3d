@@ -1759,6 +1759,14 @@ b3MotionLockJoint_EnableAngularLock(myJointId, false);
 Anchor frame B at the center of mass when you can. Against a static body this lets the
 solver handle each locked axis independently with no rotational coupling.
 
+For a velocity-only constraint, `b3MotionLockJoint_SetAngularVelocityMask(jointId, mask)`
+selects any combination of frame A's X, Y and Z axes with bits 0, 1 and 2. It
+constrains relative angular velocity but does not correct accumulated orientation.
+A nonzero mask replaces the planar angular lock; re-enabling the planar lock
+clears the mask. An empty mask disables the velocity constraint. With a static
+identity frame A, the selected axes are world axes. Use the body's fixed-rotation
+option if all rotation should be fixed without a joint.
+
 #### Zero Inverse Mass Instability
 
 Fixed rotation is implemented by giving a body zero inverse rotational inertia. This works well and

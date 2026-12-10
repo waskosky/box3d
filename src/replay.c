@@ -1267,6 +1267,12 @@ static void b3RecDispatch_MotionLockJointEnableAngularLock( const b3RecArgs_Moti
 	b3MotionLockJoint_EnableAngularLock( b3RecMakeJointId( rdr, a->joint ), a->flag );
 }
 
+static void b3RecDispatch_MotionLockJointSetAngularVelocityMask( const b3RecArgs_MotionLockJointSetAngularVelocityMask* a,
+                                                               b3RecReader* rdr )
+{
+	b3MotionLockJoint_SetAngularVelocityMask( b3RecMakeJointId( rdr, a->joint ), a->axisMask );
+}
+
 static void b3RecDispatch_CreateDistanceJoint( const b3RecArgs_CreateDistanceJoint* a, b3RecReader* rdr )
 {
 	b3JointId recId = b3RecR_JOINTID( rdr );

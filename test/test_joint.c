@@ -301,6 +301,40 @@ static int TestMotionLockJointRotation( void )
 	return 0;
 }
 
+// A frame-A velocity mask leaves the allowed components free even when the
+// constrained body's principal axes and its joint frame are not aligned.
+static int TestMotionLockJointAngularVelocity( void )
+{
+	b3MotionLockJointDef def = b3DefaultMotionLockJointDef();
+	def.lockAngularXY = true;
+	MotionLockScene s = CreateMotionLockScene( def, b3Vec3_zero );
+	b3Quat frame = b3MakeQuatFromAxisAngle( b3Normalize( (b3Vec3){ 1.0f, 2.0f, 3.0f } ), 0.6f );
+	b3Joint_SetLocalFrameA( s.jointId, (b3Transform){ { 1.0f, 4.0f, -2.0f }, frame } );
+
+	for ( int mask = 1; mask < 8; ++mask )
+	{
+		b3MotionLockJoint_SetAngularVelocityMask( s.jointId, mask );
+		ENSURE( b3MotionLockJoint_IsAngularLockEnabled( s.jointId ) == false );
+		b3Body_SetAngularVelocity( s.bodyId, b3RotateVector( frame, (b3Vec3){ 2.0f, 3.0f, 4.0f } ) );
+		StepScene( s.worldId, 2 );
+		b3Vec3 w = b3InvRotateVector( frame, b3Body_GetAngularVelocity( s.bodyId ) );
+		ENSURE( mask & 1 ? b3AbsFloat( w.x ) < 0.005f : b3AbsFloat( w.x ) > 0.5f );
+		ENSURE( mask & 2 ? b3AbsFloat( w.y ) < 0.005f : b3AbsFloat( w.y ) > 0.5f );
+		ENSURE( mask & 4 ? b3AbsFloat( w.z ) < 0.005f : b3AbsFloat( w.z ) > 0.5f );
+	}
+
+	b3Quat pose = b3Body_GetRotation( s.bodyId );
+	StepScene( s.worldId, 20 );
+	ENSURE( b3AbsFloat( b3DotQuat( pose, b3Body_GetRotation( s.bodyId ) ) ) > 0.99999f );
+
+	b3MotionLockJoint_SetAngularVelocityMask( s.jointId, 0 );
+	b3Body_SetAngularVelocity( s.bodyId, b3RotateVector( frame, b3Vec3_axisX ) );
+	StepScene( s.worldId, 2 );
+	ENSURE( b3Dot( b3InvRotateVector( frame, b3Body_GetAngularVelocity( s.bodyId ) ), b3Vec3_axisX ) > 0.9f );
+	b3DestroyWorld( s.worldId );
+	return 0;
+}
+
 // Issue 211: a heavy sphere resting on a light platform held by a point lock and a rotation lock.
 // The lock rows iterate with the contact, so the platform supports the sphere like a static body.
 static int TestMotionLockJointPlatform( void )
@@ -1654,6 +1688,7 @@ int JointTest( void )
 	RUN_SUBTEST( TestMotionLockJointLinear );
 	RUN_SUBTEST( TestMotionLockJointCoupled );
 	RUN_SUBTEST( TestMotionLockJointRotation );
+	RUN_SUBTEST( TestMotionLockJointAngularVelocity );
 	RUN_SUBTEST( TestMotionLockJointPlatform );
 	RUN_SUBTEST( TestMotionLockJointRedundant );
 #if defined( BOX3D_DOUBLE_PRECISION )

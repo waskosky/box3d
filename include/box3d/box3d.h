@@ -1298,6 +1298,11 @@ B3_API void b3MotionLockJoint_EnableAngularLock( b3JointId jointId, bool flag );
 /// Is the angular lock enabled?
 B3_API bool b3MotionLockJoint_IsAngularLockEnabled( b3JointId jointId );
 
+/// Constrain relative angular velocity along frame A's X/Y/Z axes (bits 0/1/2).
+/// Unlike the planar angular lock, this does not constrain relative orientation.
+/// A nonzero mask replaces the planar angular lock. Zero disables velocity locks.
+B3_API void b3MotionLockJoint_SetAngularVelocityMask( b3JointId jointId, int axisMask );
+
 /** @} */ // motion_lock_joint
 
 /**

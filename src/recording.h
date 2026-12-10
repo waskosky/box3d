@@ -50,7 +50,7 @@ typedef struct b3World b3World;
 #define B3_REC_VERSION_MAJOR 8 // maxSpringTorque
 
 // Minor tracks op-stream additions that keep the 48 byte header shape.
-#define B3_REC_VERSION_MINOR 13 // atomic body-wide shape filter operation
+#define B3_REC_VERSION_MINOR 14 // body-wide shape filter and angular velocity lock operations
 
 // File header, fixed 48 bytes. Contains the registry locator so the player
 // can load geometry before replaying any ops.

@@ -1613,6 +1613,8 @@ static int AllOps( void )
 	b3MotionLockJoint_EnableLinearLock( motionLockId, 0, true );
 	b3MotionLockJoint_EnableAngularLock( motionLockId, false );
 	b3MotionLockJoint_EnableAngularLock( motionLockId, true );
+	b3MotionLockJoint_SetAngularVelocityMask( motionLockId, 5 );
+	b3Body_SetAngularVelocity( jb[0], (b3Vec3){ 0.5f, 0.5f, -0.5f } );
 
 	// Dynamic mover: a rotation locked capsule driven by a mover joint and held up by a pogo joint
 	b3BodyDef moverBodyDef = b3DefaultBodyDef();

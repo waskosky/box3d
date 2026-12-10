@@ -231,6 +231,7 @@ B3_REC_OP( 0x8A, PogoJointSetNormal, RET_NONE, ARG( JOINTID, joint ) ARG( VEC3, 
 B3_REC_OP( 0x8B, CreateMotionLockJoint, RET_JOINTID, ARG( WORLDID, world ) ARG( MOTIONLOCKJOINTDEF, def ) )
 B3_REC_OP( 0x8C, MotionLockJointEnableLinearLock, RET_NONE, ARG( JOINTID, joint ) ARG( I32, axis ) ARG( BOOL, flag ) )
 B3_REC_OP( 0x8D, MotionLockJointEnableAngularLock, RET_NONE, ARG( JOINTID, joint ) ARG( BOOL, flag ) )
+B3_REC_OP( 0x74, MotionLockJointSetAngularVelocityMask, RET_NONE, ARG( JOINTID, joint ) ARG( I32, axisMask ) )
 
 // Tire joint
 B3_REC_OP( 0x8E, CreateTireJoint, RET_JOINTID, ARG( WORLDID, world ) ARG( TIREJOINTDEF, def ) )

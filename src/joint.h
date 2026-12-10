@@ -217,9 +217,13 @@ typedef struct b3MotionLockJoint
 
 	bool lockLinear[3];
 	bool lockRotationXY;
+	uint8_t angularVelocityMask;
 
 	// This indicates the linear block solve would have no off-diagonal elements.
 	bool diagonal;
+
+	// Angular velocity constraint impulse in frame A.
+	b3Vec3 angularVelocityImpulse;
 } b3MotionLockJoint;
 
 typedef struct b3ParallelJoint
