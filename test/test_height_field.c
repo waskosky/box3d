@@ -145,8 +145,7 @@ static int RayCastFlatField( void )
 	b3HeightFieldData* hf = b3CreateHeightField( &def );
 
 	// Origin sits clearly inside triangle 0 of cell (1, 1). Off the cell
-	// diagonal x+z = 3. The translation overshoots the surface so the hit
-	// fraction is strictly less than maxFraction.
+	// diagonal x+z = 3.
 	b3RayCastInput input = { 0 };
 	input.origin = (b3Vec3){ 1.25f, 10.0f, 1.25f };
 	input.translation = (b3Vec3){ 0.0f, -20.0f, 0.0f };
@@ -159,6 +158,24 @@ static int RayCastFlatField( void )
 	ENSURE_SMALL( out.normal.x, 1e-5f );
 	ENSURE_SMALL( out.normal.y - 1.0f, 1e-5f );
 	ENSURE_SMALL( out.normal.z, 1e-5f );
+
+	// Use an exactly representable height for the endpoint checks. Zero is
+	// between two quantization levels in the symmetric range above.
+	b3DestroyHeightField( hf );
+	def.globalMinimumHeight = 0.0f;
+	hf = b3CreateHeightField( &def );
+	input.maxFraction = 0.5f;
+	b3CastOutput end = b3RayCastHeightField( hf, &input );
+	ENSURE( end.hit && end.fraction == 0.5f && end.triangleIndex == out.triangleIndex );
+	input.maxFraction = 0.49f;
+	ENSURE( !b3RayCastHeightField( hf, &input ).hit );
+	input.maxFraction = 2.0f;
+	input.translation.y = -8.0f;
+	end = b3RayCastHeightField( hf, &input );
+	ENSURE( end.hit && end.fraction == 1.25f && end.point.y == 0.0f );
+	input.origin.y = -10.0f;
+	input.translation.y = 8.0f;
+	ENSURE( !b3RayCastHeightField( hf, &input ).hit );
 
 	b3DestroyHeightField( hf );
 	return 0;
@@ -455,9 +472,8 @@ static b3CastOutput BruteForceRayCast( const b3HeightFieldData* hf, const b3RayC
 		b3V32 v2 = b3LoadV( &tri.vertices[1].x );
 		b3V32 v3 = b3LoadV( &tri.vertices[2].x );
 
-		// b3IntersectRayTriangle returns 1.0 on a miss.
 		float alpha = b3IntersectRayTriangle( rayStart, rayDelta, v1, v2, v3 );
-		if ( alpha < bestFraction )
+		if ( alpha > 0.0f && ( alpha < bestFraction || ( !best.hit && alpha == bestFraction ) ) )
 		{
 			bestFraction = alpha;
 			best.hit = true;
