@@ -284,7 +284,7 @@ float b3IntersectRayTriangle( b3V32 rayStart, b3V32 rayDelta, b3V32 vertex1, b3V
 		b3V32 volumes = b3AddV( b3AddV( b3MulV( normal1, rayDeltaX ), b3MulV( normal2, rayDeltaY ) ), b3MulV( normal3, rayDeltaZ ) );
 		if ( b3AnyLess3V( volumes, b3_zeroV ) )
 		{
-			return 1.0f;
+			return -1.0f;
 		}
 	}
 
@@ -296,15 +296,14 @@ float b3IntersectRayTriangle( b3V32 rayStart, b3V32 rayDelta, b3V32 vertex1, b3V
 	b3V32 denominator = b3Dot3V( normal, rayDelta );
 	if ( b3AnyGreaterEq3V( denominator, b3_zeroV ) )
 	{
-		return 1.0f;
+		return -1.0f;
 	}
 
 	b3V32 lambda = b3DivV( b3Dot3V( normal, b3SubV( vertex1, rayStart ) ), denominator );
 	if ( b3AnyLessEq3V( lambda, b3_zeroV ) )
 	{
-		return 1.0f;
+		return -1.0f;
 	}
 
-	lambda = b3MinV( lambda, b3_oneV );
 	return b3GetXV( lambda );
 }

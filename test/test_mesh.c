@@ -1423,6 +1423,16 @@ static int MeshTwoSidedRay( void )
 									 .maxFraction = 1.0f };
 			b3CastOutput front = b3RayCastMesh( &mesh, &input );
 			ENSURE( front.hit && front.fraction == 0.75f && front.materialIndex == ( down ? 3 : 7 ) );
+			b3RayCastInput clipped = input;
+			clipped.maxFraction = 0.75f;
+			b3CastOutput end = b3RayCastMesh( &mesh, &clipped );
+			ENSURE( end.hit && end.fraction == 0.75f && end.triangleIndex == front.triangleIndex );
+			clipped.maxFraction = 0.74f;
+			ENSURE( !b3RayCastMesh( &mesh, &clipped ).hit );
+			clipped.translation.y *= 0.5f;
+			clipped.maxFraction = 2.0f;
+			end = b3RayCastMesh( &mesh, &clipped );
+			ENSURE( end.hit && end.fraction == 1.5f && end.point.y == front.point.y );
 			b3CastOutput both = b3RayCastMeshTwoSided( &mesh, &input );
 			ENSURE( both.hit && both.fraction == 0.25f && both.point.y == ( down ? 2.0f : 0.0f ) );
 			ENSURE( both.materialIndex == ( down ? 7 : 3 ) && both.triangleIndex != front.triangleIndex );

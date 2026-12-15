@@ -858,7 +858,9 @@ b3CastOutput b3ShapeCastHeightField( const b3HeightFieldData* heightField, const
 	// The triangle cast uses the unclamped ray and fraction.
 	b3Vec3 clampedStart = b3MulAdd( shapeStart, minFraction, shapeDelta );
 	b3Vec3 clampedDelta = b3MulSV( maxFraction - minFraction, shapeDelta );
-	b3Vec3 clampedEnd = b3Add( clampedStart, clampedDelta );
+	// Reconstruct from the original sweep. Adding two rounded, clipped
+	// pieces can move an exact end hit outside the cell culling bounds.
+	b3Vec3 clampedEnd = b3MulAdd( shapeStart, maxFraction, shapeDelta );
 
 	// Preserve the un-shifted center sweep. clampedStart/clampedEnd get pushed out to the
 	// leading box corner below to drive the grid DDA, but the swept-volume AABB used to
@@ -891,7 +893,8 @@ b3CastOutput b3ShapeCastHeightField( const b3HeightFieldData* heightField, const
 	}
 
 	// Shift the end as well
-	clampedEnd = b3Add( clampedStart, clampedDelta );
+	clampedEnd.x += signX * shapeExtents.x;
+	clampedEnd.z += signZ * shapeExtents.z;
 
 	// Row and column range for the shape cast
 	int columnStart = (int)floorf( clampedStart.x / scale.x );
@@ -1086,9 +1089,9 @@ b3CastOutput b3ShapeCastHeightField( const b3HeightFieldData* heightField, const
 						b3V32 vertex3 = b3LoadV( &point12.x );
 
 						float alpha = b3IntersectRayTriangle( rayOrigin, rayTranslation, vertex1, vertex2, vertex3 );
-						B3_ASSERT( 0 <= alpha && alpha <= 1.0f );
+						B3_ASSERT( alpha == -1.0f || alpha > 0.0f );
 
-						if ( alpha < bestFraction )
+						if ( alpha > 0.0f && ( alpha < bestFraction || ( !result.hit && alpha == bestFraction ) ) )
 						{
 							b3Vec3 edge1 = b3Sub( point21, point11 );
 							b3Vec3 edge2 = b3Sub( point12, point11 );
@@ -1110,9 +1113,9 @@ b3CastOutput b3ShapeCastHeightField( const b3HeightFieldData* heightField, const
 						b3V32 vertex3 = b3LoadV( &point21.x );
 
 						float alpha = b3IntersectRayTriangle( rayOrigin, rayTranslation, vertex1, vertex2, vertex3 );
-						B3_ASSERT( 0 <= alpha && alpha <= 1.0f );
+						B3_ASSERT( alpha == -1.0f || alpha > 0.0f );
 
-						if ( alpha < bestFraction )
+						if ( alpha > 0.0f && ( alpha < bestFraction || ( !result.hit && alpha == bestFraction ) ) )
 						{
 							b3Vec3 edge1 = b3Sub( point22, point21 );
 							b3Vec3 edge2 = b3Sub( point12, point21 );
