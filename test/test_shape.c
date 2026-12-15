@@ -603,11 +603,32 @@ static int RayCastCapsuleClipTest( void )
 	return 0;
 }
 
-// A ray within a hair of the capsule axis must still hit when it slowly converges onto the
-// surface. The closest point solver is ill conditioned in this band, so this guards the near
-// parallel fallback that intersects the infinite cylinder directly.
+// Near-parallel rays can enter through the side or a cap even with very little transverse motion.
 static int RayCastCapsuleParallelTest( void )
 {
+	// The side crossing is exactly halfway, even when 1 - dot(axis, rayAxis)^2 is only a few ulps.
+	for ( int i = 0; i < 2; ++i )
+	{
+		float y = i == 0 ? 0.5f : -0.5f;
+		b3Capsule cap = { { 0.0f, y, 0.0f }, { 0.0f, -y, 0.0f }, 0.5f };
+		b3RayCastInput ray = { { 0.5009765625f, 2.0f, 0.0f }, { -0.001953125f, -4.0f, 0.0f }, 0.5f };
+		b3CastOutput out = b3RayCastCapsule( &cap, &ray );
+		if ( CheckCastHit( out, ray.origin, ray.translation, (b3Vec3){ 0.5f, 0.0f, 0.0f }, (b3Vec3){ 1.0f, 0.0f, 0.0f },
+						   0.5f, 1e-5f ) )
+			return 1;
+	}
+
+	// Rotate onto a diagonal axis. Clip on either side of the crossing, not the closest approach.
+	{
+		b3Capsule cap = { { -0.3f, -0.4f, 0.0f }, { 0.3f, 0.4f, 0.0f }, 0.5f };
+		b3RayCastInput ray = { { 6.0f, 8.0f, 0.54f }, { -12.0f, -16.0f, -0.08f }, 0.49f };
+		ENSURE( b3RayCastCapsule( &cap, &ray ).hit == false );
+		ray.maxFraction = 0.51f;
+		b3CastOutput out = b3RayCastCapsule( &cap, &ray );
+		ENSURE( out.hit );
+		ENSURE_SMALL( out.fraction - 0.5f, 1e-5f );
+	}
+
 	// Capsule along y. A long ray almost parallel to the axis drifts inward from just outside the
 	// cylinder and dips through the far endcap. The naive solve loses this hit to a determinant of zero.
 	b3Capsule axisY = { { 0.0f, 0.0f, 0.0f }, { 0.0f, 10.0f, 0.0f }, 1.0f };
