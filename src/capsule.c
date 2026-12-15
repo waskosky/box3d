@@ -129,13 +129,8 @@ b3CastOutput b3RayCastCapsule( const b3Capsule* shape, const b3RayCastInput* inp
 	// Project ray origin onto capsule axis.
 	float u = b3Dot( s, axis );
 
-	// Closest point on infinite capsule axis, relative to c1.
-	b3Vec3 c = b3MulSV( u, axis );
-
-	// Vector from closest point to ray origin
-	b3Vec3 sc = b3Sub( s, c );
-
-	// Squared distance from ray origin to capsule axis
+	// Transverse offset, rotated a quarter turn in the plane normal to the axis.
+	b3Vec3 sc = b3Cross( s, axis );
 	float sc2 = b3LengthSquared( sc );
 
 	// Is the ray origin within the infinite cylinder along the capsule axis?
@@ -170,136 +165,44 @@ b3CastOutput b3RayCastCapsule( const b3Capsule* shape, const b3RayCastInput* inp
 		return b3RayCastSphere( &sphere, input );
 	}
 
-	// Ray axis. A zero length ray reaching here starts outside the capsule, so it misses.
-	// Same zero length convention as b3RayCastSphere.
+	// Test the axial interval, including the rounded ends.
 	b3Vec3 dr = input->translation;
-	float rayLength;
-	b3Vec3 rayAxis = b3GetLengthAndNormalize( &rayLength, dr );
-	if ( rayLength == 0.0f )
-	{
-		return output;
-	}
-
-	// Barycentric coordinate of ray end point.
-	float v = u + input->maxFraction * b3Dot( dr, axis );
-
-	// Early out: does the projected ray fall outside the capsule?
+	float axial = b3Dot( dr, axis );
+	float v = u + input->maxFraction * axial;
 	if ( ( u < -r && v < -r ) || ( length + r < u && length + r < v ) )
 	{
 		return output;
 	}
 
-	// Compute the closest point between the ray segment and the capsule segment.
-	// See Real-Time Collision Detection, section 5.1.9
-
-	// Closest point on capsule : a1 = segment unit axis, t1 = unknown fraction
-	// p1 = t1 * a1
-
-	// Closet point on ray : a2 = ray unit axis, t2 = unknown fraction
-	// p2 = s + t2 * a2
-
-	// Closest point perpendicularity conditions.
-	// dot(p2 - p1, a1) = 0
-	// dot(p2 - p1, a2) = 0
-
-	// Expand
-	// dot(t1 * a1 - s - t2 * a2, a1) = 0
-	// dot(t1 * a1 - s - t2 * a2, a2) = 0
-
-	// Expand
-	// t1 - dot(s, a1) - t2 * dot(a1, a2) = 0
-	// t1 * dot(a1, a2) - dot(s, a2) - t2 = 0
-
-	// Group : a12 = dot(a1, a2), sa1 = dot(s, a1), sa2 = dot(s, a2)
-	// t1       - a12 * t2 = sa1
-	// a12 * t1 -       t2 = sa2
-
-	// Solve
-	// https://en.wikipedia.org/wiki/Cramer%27s_rule
-	// I've flipped the signs of the numerator and denominator to give a positive determinant.
-	// det = 1 - a12 * a12
-	// t1 = (sa1 - a12 * sa2) / det
-	// t2 = (a12 * sa1 - sa2) / det
-
-	b3Vec3 a1 = axis;
-	b3Vec3 a2 = rayAxis;
-	float a12 = b3Dot( a1, a2 );
-
-	// Ray distance to the near intersection with the infinite cylinder. Length units.
-	float tr;
-
-	float det = 1.0f - a12 * a12;
-	if ( det < FLT_EPSILON )
+	// In the plane normal to the axis the cylinder is a circle. Crossing both vectors
+	// with the unit axis projects and rotates them together. This retains the small
+	// transverse motion that 1 - dot(rayAxis, axis)^2 loses for nearly parallel rays.
+	b3Vec3 perp = b3Cross( dr, axis );
+	float perp2 = b3LengthSquared( perp );
+	float beta = b3Dot( sc, perp );
+	if ( perp2 == 0.0f || beta > 0.0f )
 	{
-		// Solve the 2D problem of ray versus circle starting at the ray origin, where the circle is
-		// the axial view of the infinite capsule cylinder. This works well when the ray origin is
-		// not too far from the capsule axis.
-
-		// Instead of a cross product, subtract the parallel part to get a perpendicular vector. Non-dimensional.
-		b3Vec3 perp = b3MulSub( a2, a12, a1 );
-		float perp2 = b3LengthSquared( perp );
-
-		// Project to origin to infinite capsule axis vector onto the perpendicular vector. beta has length units.
-		float beta = b3Dot( sc, perp );
-
-		// Setup quadratic root finder.
-		float gamma = sc2 - r * r;
-
-		// Discriminant
-		float disc = beta * beta - perp2 * gamma;
-
-		// Casting away from the axis, or the perpendicular gap never closes to the radius.
-		if ( beta >= 0.0f || disc < 0.0f )
-		{
-			return output;
-		}
-
-		// Quadratic near root. Expressed in an alternate form to avoid the (-beta - sqrt) cancellation as
-		// the ray nears parallel.
-		tr = gamma / ( -beta + sqrtf( disc ) );
-	}
-	else
-	{
-		// Ray and capsules axes are not parallel.
-
-		// Closest points between the infinite ray and the infinite capsule axis.
-		float invDet = 1.0f / det;
-		float sa1 = u;
-		float sa2 = b3Dot( s, a2 );
-
-		float t1 = ( sa1 - a12 * sa2 ) * invDet;
-		float t2 = ( a12 * sa1 - sa2 ) * invDet;
-
-		// Closest points
-		b3Vec3 p1 = b3MulSV( t1, a1 );
-		b3Vec3 p2 = b3MulAdd( s, t2, a2 );
-
-		// Vector from closest point on infinite capsule to infinite ray.
-		b3Vec3 g = b3Sub( p2, p1 );
-
-		float g2 = b3LengthSquared( g );
-		if ( g2 > r * r )
-		{
-			// Early out: closest point on infinite ray is outside infinite cylinder.
-			return output;
-		}
-
-		// Intersect the infinite ray with the infinite cylinder. Like ray versus sphere this is done
-		// relative to the closest point to avoid round-off errors. Length units, not a fraction.
-		// https://en.wikipedia.org/wiki/Line-cylinder_intersection
-		float h = sqrtf( ( r * r - g2 ) * invDet );
-
-		tr = t2 - h;
+		// Zero-length, parallel or moving away.
+		return output;
 	}
 
-	// Outside ray?
-	if ( tr < 0.0f || input->maxFraction * rayLength < tr )
+	// Measure the gap at closest approach to avoid subtracting large squared distances
+	// for a distant origin. Rationalize the near root for starts just outside the side.
+	b3Vec3 closest = b3MulSub( sc, beta / perp2, perp );
+	float gap = r * r - b3LengthSquared( closest );
+	if ( gap < 0.0f )
 	{
 		return output;
 	}
 
-	// The corresponding distance on the capsule axis. Length units.
-	float tc = u + tr * a12;
+	float gamma = sc2 - r * r;
+	float fraction = gamma == 0.0f ? 0.0f : gamma / ( -beta + sqrtf( perp2 * gap ) );
+	if ( fraction > input->maxFraction )
+	{
+		return output;
+	}
+
+	float tc = u + fraction * axial;
 
 	// Outside c1 end?
 	if ( tc < 0.0f )
@@ -326,7 +229,7 @@ b3CastOutput b3RayCastCapsule( const b3Capsule* shape, const b3RayCastInput* inp
 	}
 
 	// Hit point on capsule side, relative to c1.
-	b3Vec3 p = b3MulAdd( s, tr, rayAxis );
+	b3Vec3 p = b3MulAdd( s, fraction, dr );
 
 	// Hit normal.
 	b3Vec3 normal = b3MulSub( p, tc, axis );
@@ -334,7 +237,7 @@ b3CastOutput b3RayCastCapsule( const b3Capsule* shape, const b3RayCastInput* inp
 
 	output.point = b3Add( c1, p );
 	output.normal = normal;
-	output.fraction = b3ClampFloat( tr / rayLength, 0.0f, input->maxFraction );
+	output.fraction = fraction;
 	output.hit = true;
 	return output;
 }
