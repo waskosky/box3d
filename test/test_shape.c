@@ -1087,11 +1087,38 @@ static int ShapeLiveFilterTest( void )
 	return 0;
 }
 
+static int ShapeEditCentroidTest( void )
+{
+	b3WorldDef worldDef = b3DefaultWorldDef();
+	worldDef.gravity = b3Vec3_zero;
+	b3WorldId world = b3CreateWorld( &worldDef );
+	b3BodyDef bodyDef = b3DefaultBodyDef();
+	bodyDef.type = b3_dynamicBody;
+	b3BodyId body = b3CreateBody( world, &bodyDef );
+	b3ShapeDef shapeDef = b3DefaultShapeDef();
+	b3Sphere ball = { b3Vec3_zero, 0.5f };
+	b3ShapeId shape = b3CreateSphereShape( body, &shapeDef, &ball );
+
+	// A single sphere's aerodynamic center still coincides with the mass center after moving it.
+	ball.center.y = 2.0f;
+	b3Shape_SetSphere( shape, &ball );
+	b3Body_ApplyMassFromShapes( body );
+	b3Shape_ApplyWind( shape, (b3Vec3){ 10.0f, 0.0f, 0.0f }, 1.0f, 0.0f, 20.0f, true );
+	b3World_Step( world, 1.0f / 60.0f, 4 );
+	b3Vec3 linear = b3Body_GetLinearVelocity( body );
+	b3Vec3 angular = b3Body_GetAngularVelocity( body );
+	b3DestroyWorld( world );
+	ENSURE( linear.x > 0.0f );
+	ENSURE_SMALL( angular.z, 1.0e-5f );
+	return 0;
+}
+
 int ShapeTest( void )
 {
 	box = b3MakeBoxHull( 1.0f, 1.0f, 1.0f );
 
 	RUN_SUBTEST( ShapeMassTest );
+	RUN_SUBTEST( ShapeEditCentroidTest );
 	RUN_SUBTEST( ShapeAABBTest );
 	RUN_SUBTEST( ShapeNameTest );
 	RUN_SUBTEST( ShapeFlagsTest );
