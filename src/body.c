@@ -966,11 +966,6 @@ void b3UpdateBodyMassData( b3World* world, b3Body* body )
 	bodySim->minExtent = B3_HUGE;
 	bodySim->maxExtent = b3Vec3_zero;
 
-	if ( body->headShapeId == B3_NULL_INDEX )
-	{
-		return;
-	}
-
 	// Static and kinematic sims have zero mass.
 	if ( body->type != b3_dynamicBody )
 	{
@@ -996,8 +991,14 @@ void b3UpdateBodyMassData( b3World* world, b3Body* body )
 		return;
 	}
 
+	// Even an empty body may have had a custom center. Skip the scratch
+	// allocation, not the world center and velocity updates below.
 	int shapeCount = body->shapeCount;
-	b3MassData* masses = b3StackAlloc( &world->stack, shapeCount * sizeof( b3MassData ), "mass data" );
+	b3MassData* masses = NULL;
+	if ( shapeCount > 0 )
+	{
+		masses = b3StackAlloc( &world->stack, shapeCount * sizeof( b3MassData ), "mass data" );
+	}
 
 	// Accumulate mass over all shapes.
 	b3Vec3 localCenter = b3Vec3_zero;
@@ -1045,8 +1046,10 @@ void b3UpdateBodyMassData( b3World* world, b3Body* body )
 		bodySim->inertia = b3AddMM( bodySim->inertia, inertia );
 	}
 
-	b3StackFree( &world->stack, masses );
-	masses = NULL;
+	if ( masses != NULL )
+	{
+		b3StackFree( &world->stack, masses );
+	}
 
 	b3UpdateInverseInertia( bodySim );
 

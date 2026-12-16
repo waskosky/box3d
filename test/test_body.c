@@ -243,6 +243,12 @@ static int SetMassDataRoundTrip( void )
 	ENSURE_SMALL( worldCenter.y - ( -3.0f + center.y ), 1e-5f );
 	ENSURE_SMALL( worldCenter.z - ( 2.0f + center.z ), 1e-5f );
 
+	// With no shapes, changing type still drops the custom center immediately.
+	b3Body_SetType( bodyId, b3_kinematicBody );
+	ENSURE_SMALL( b3Length( b3SubPos( b3Body_GetWorldCenter( bodyId ), bodyDef.position ) ), 1e-6f );
+	b3Body_SetAngularVelocity( bodyId, (b3Vec3){ 0.0f, 1.0f, 0.0f } );
+	ENSURE_SMALL( b3Length( b3Body_GetWorldPointVelocity( bodyId, bodyDef.position ) ), 1e-6f );
+
 	b3DestroyWorld( worldId );
 	return 0;
 }
@@ -463,6 +469,12 @@ static int SetMassDataConsistentVelocity( void )
 	ENSURE_SMALL( w.x - omega.x, 1e-6f );
 	ENSURE_SMALL( w.y - omega.y, 1e-6f );
 	ENSURE_SMALL( w.z - omega.z, 1e-6f );
+
+	// Restoring the empty shape set moves the reference point back to the origin.
+	b3Body_ApplyMassFromShapes( bodyId );
+	ENSURE_SMALL( b3Length( b3SubPos( b3Body_GetWorldCenter( bodyId ), bodyDef.position ) ), 1e-6f );
+	v = b3Body_GetLinearVelocity( bodyId );
+	ENSURE_SMALL( b3Length( b3Sub( v, (b3Vec3){ 1.0f, -2.0f, 3.0f } ) ), 1e-6f );
 
 	b3DestroyWorld( worldId );
 	return 0;
