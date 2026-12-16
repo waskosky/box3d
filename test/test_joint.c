@@ -335,6 +335,43 @@ static int TestMotionLockJointAngularVelocity( void )
 	return 0;
 }
 
+// A motionless kinematic anchor takes the general two-body path. It should
+// give the same reactions as a static anchor, even with coupled inertia.
+static int TestCenteredWorldLock( void )
+{
+	b3MotionLockJointDef def = b3DefaultMotionLockJointDef();
+	def.lockLinearY = true;
+	MotionLockScene a = CreateMotionLockScene( def, b3Vec3_zero );
+	MotionLockScene b = CreateMotionLockScene( def, b3Vec3_zero );
+	b3Body_SetType( b.groundId, b3_kinematicBody );
+
+	b3Quat q = b3MakeQuatFromAxisAngle( b3Normalize( (b3Vec3){ 1.0f, 2.0f, 3.0f } ), 0.6f );
+	b3Body_SetTransform( a.bodyId, b3Body_GetPosition( a.bodyId ), q );
+	b3Body_SetTransform( b.bodyId, b3Body_GetPosition( b.bodyId ), q );
+	for ( int i = 0; i < 16; ++i )
+	{
+		for ( int j = 0; j < 2; ++j )
+		{
+			MotionLockScene s = j == 0 ? a : b;
+			b3World_EnableWarmStarting( s.worldId, i < 8 );
+			b3MotionLockJoint_SetAngularVelocityMask( s.jointId, ( i / 2 ) % 2 == 0 ? 3 : 4 );
+			b3Body_ApplyTorque( s.bodyId, (b3Vec3){ 1.0f, 2.0f, -3.0f }, true );
+			StepScene( s.worldId, 1 );
+		}
+		b3Vec3 dp = b3SubPos( b3Body_GetPosition( a.bodyId ), b3Body_GetPosition( b.bodyId ) );
+		b3Vec3 dw = b3Sub( b3Body_GetAngularVelocity( a.bodyId ), b3Body_GetAngularVelocity( b.bodyId ) );
+		b3Vec3 df = b3Sub( b3Joint_GetConstraintForce( a.jointId ), b3Joint_GetConstraintForce( b.jointId ) );
+		b3Vec3 dt = b3Sub( b3Joint_GetConstraintTorque( a.jointId ), b3Joint_GetConstraintTorque( b.jointId ) );
+		ENSURE_SMALL( b3Length( dp ), 1.0e-5f );
+		ENSURE_SMALL( b3Length( dw ), 1.0e-5f );
+		ENSURE_SMALL( b3Length( df ), 1.0e-4f );
+		ENSURE_SMALL( b3Length( dt ), 1.0e-4f );
+	}
+	b3DestroyWorld( a.worldId );
+	b3DestroyWorld( b.worldId );
+	return 0;
+}
+
 // Issue 211: a heavy sphere resting on a light platform held by a point lock and a rotation lock.
 // The lock rows iterate with the contact, so the platform supports the sphere like a static body.
 static int TestMotionLockJointPlatform( void )
@@ -1689,6 +1726,7 @@ int JointTest( void )
 	RUN_SUBTEST( TestMotionLockJointCoupled );
 	RUN_SUBTEST( TestMotionLockJointRotation );
 	RUN_SUBTEST( TestMotionLockJointAngularVelocity );
+	RUN_SUBTEST( TestCenteredWorldLock );
 	RUN_SUBTEST( TestMotionLockJointPlatform );
 	RUN_SUBTEST( TestMotionLockJointRedundant );
 #if defined( BOX3D_DOUBLE_PRECISION )

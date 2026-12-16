@@ -184,6 +184,12 @@ void b3PrepareMotionLockJoint( b3JointSim* base, b3StepContext* context )
 	bool anchorAtCenterB = joint->frameB.p.x == 0.0f && joint->frameB.p.y == 0.0f && joint->frameB.p.z == 0.0f;
 	joint->diagonal = zeroIA && ( zeroIB || anchorAtCenterB );
 
+	// With stationary world axes and no lever arm on B, linear and angular
+	// rows are independent. Recheck after frame, body type or mass edits.
+	b3Vec3 axis = joint->frameA.q.v;
+	joint->centeredWorldLock = bodyA->type == b3_staticBody && bodyB->type == b3_dynamicBody && anchorAtCenterB &&
+							   axis.x == 0.0f && axis.y == 0.0f && axis.z == 0.0f && joint->lockRotationXY == false;
+
 	b3Quat quatB = joint->frameB.q;
 	if ( b3DotQuat( joint->frameA.q, quatB ) < 0.0f )
 	{
@@ -213,6 +219,19 @@ void b3WarmStartMotionLockJoint( b3JointSim* base, b3StepContext* context )
 {
 	B3_ASSERT( base->type == b3_motionLockJoint );
 
+	b3MotionLockJoint* joint = &base->motionLockJoint;
+	if ( joint->centeredWorldLock )
+	{
+		b3BodyState* state = context->states + joint->indexB;
+		state->linearVelocity = b3MulAdd( state->linearVelocity, base->invMassB, joint->linearImpulse );
+		if ( joint->angularVelocityMask != 0 )
+		{
+			b3Vec3 dw = b3MulMV( base->invIB, joint->angularVelocityImpulse );
+			state->angularVelocity = b3Add( state->angularVelocity, dw );
+		}
+		return;
+	}
+
 	float mA = base->invMassA;
 	float mB = base->invMassB;
 	b3Matrix3 iA = base->invIA;
@@ -220,7 +239,6 @@ void b3WarmStartMotionLockJoint( b3JointSim* base, b3StepContext* context )
 
 	b3BodyState dummyState = b3_identityBodyState;
 
-	b3MotionLockJoint* joint = &base->motionLockJoint;
 	b3BodyState* stateA = joint->indexA == B3_NULL_INDEX ? &dummyState : context->states + joint->indexA;
 	b3BodyState* stateB = joint->indexB == B3_NULL_INDEX ? &dummyState : context->states + joint->indexB;
 
@@ -256,9 +274,71 @@ void b3WarmStartMotionLockJoint( b3JointSim* base, b3StepContext* context )
 	}
 }
 
+// Constrain only the selected velocity components, without a reference orientation.
+static inline b3Vec3 b3SolveAngularRows( b3Matrix3 k, b3Vec3 rhs, uint8_t mask )
+{
+	if ( ( mask & 1 ) == 0 )
+	{
+		k.cx = b3Vec3_axisX;
+		k.cy.x = k.cz.x = rhs.x = 0.0f;
+	}
+	if ( ( mask & 2 ) == 0 )
+	{
+		k.cy = b3Vec3_axisY;
+		k.cx.y = k.cz.y = rhs.y = 0.0f;
+	}
+	if ( ( mask & 4 ) == 0 )
+	{
+		k.cz = b3Vec3_axisZ;
+		k.cx.z = k.cy.z = rhs.z = 0.0f;
+	}
+	if ( rhs.x == 0.0f && rhs.y == 0.0f && rhs.z == 0.0f )
+	{
+		return b3Vec3_zero;
+	}
+	return b3Solve3( k, rhs );
+}
+
 void b3SolveMotionLockJoint( b3JointSim* base, b3StepContext* context, bool useBias )
 {
 	B3_ASSERT( base->type == b3_motionLockJoint );
+
+	b3MotionLockJoint* joint = &base->motionLockJoint;
+	float massScale = 1.0f;
+	float impulseScale = 0.0f;
+	if ( useBias )
+	{
+		massScale = base->constraintSoftness.massScale;
+		impulseScale = base->constraintSoftness.impulseScale;
+	}
+
+	if ( joint->centeredWorldLock )
+	{
+		b3BodyState* stateB = context->states + joint->indexB;
+		if ( joint->angularVelocityMask != 0 && base->fixedRotation == false )
+		{
+			b3Vec3 rhs = b3Neg( stateB->angularVelocity );
+			b3Vec3 impulse = b3SolveAngularRows( base->invIB, rhs, joint->angularVelocityMask );
+			joint->angularVelocityImpulse = b3Add( joint->angularVelocityImpulse, impulse );
+			stateB->angularVelocity = b3Add( stateB->angularVelocity, b3MulMV( base->invIB, impulse ) );
+		}
+
+		// The same diagonal solve, including softness and accumulated impulse.
+		float biasRate = useBias ? base->constraintSoftness.biasRate : 0.0f;
+		b3Vec3 d = b3Add( joint->separation, stateB->deltaPosition );
+		b3Vec3 rhs = b3MulAdd( stateB->linearVelocity, biasRate, d );
+		float mB = base->invMassB;
+		float scale = mB > 0.0f ? -massScale * ( 1.0f / mB ) : 0.0f;
+		b3Vec3 old = joint->linearImpulse;
+		b3Vec3 impulse = {
+			joint->lockLinear[0] ? scale * rhs.x - impulseScale * old.x : 0.0f,
+			joint->lockLinear[1] ? scale * rhs.y - impulseScale * old.y : 0.0f,
+			joint->lockLinear[2] ? scale * rhs.z - impulseScale * old.z : 0.0f,
+		};
+		joint->linearImpulse = b3Add( old, impulse );
+		stateB->linearVelocity = b3MulAdd( stateB->linearVelocity, mB, impulse );
+		return;
+	}
 
 	float mA = base->invMassA;
 	float mB = base->invMassB;
@@ -267,7 +347,6 @@ void b3SolveMotionLockJoint( b3JointSim* base, b3StepContext* context, bool useB
 
 	b3BodyState dummyState = b3_identityBodyState;
 
-	b3MotionLockJoint* joint = &base->motionLockJoint;
 	b3BodyState* stateA = joint->indexA == B3_NULL_INDEX ? &dummyState : context->states + joint->indexA;
 	b3BodyState* stateB = joint->indexB == B3_NULL_INDEX ? &dummyState : context->states + joint->indexB;
 
@@ -277,14 +356,6 @@ void b3SolveMotionLockJoint( b3JointSim* base, b3StepContext* context, bool useB
 	b3Vec3 wB = stateB->angularVelocity;
 
 	b3Quat quatA = b3MulQuat( stateA->deltaRotation, joint->frameA.q );
-
-	float massScale = 1.0f;
-	float impulseScale = 0.0f;
-	if ( useBias )
-	{
-		massScale = base->constraintSoftness.massScale;
-		impulseScale = base->constraintSoftness.impulseScale;
-	}
 
 	if ( joint->lockRotationXY && base->fixedRotation == false )
 	{
@@ -340,25 +411,7 @@ void b3SolveMotionLockJoint( b3JointSim* base, b3StepContext* context, bool useB
 		b3Matrix3 frameT = b3Transpose( frame );
 		b3Matrix3 k = b3MulMM( frameT, b3MulMM( b3AddMM( iA, iB ), frame ) );
 		b3Vec3 rhs = b3MulMV( frameT, b3Sub( wA, wB ) );
-		uint8_t mask = joint->angularVelocityMask;
-		if ( ( mask & 1 ) == 0 )
-		{
-			k.cx = b3Vec3_axisX;
-			k.cy.x = k.cz.x = rhs.x = 0.0f;
-		}
-		if ( ( mask & 2 ) == 0 )
-		{
-			k.cy = b3Vec3_axisY;
-			k.cx.y = k.cz.y = rhs.y = 0.0f;
-		}
-		if ( ( mask & 4 ) == 0 )
-		{
-			k.cz = b3Vec3_axisZ;
-			k.cx.z = k.cy.z = rhs.z = 0.0f;
-		}
-
-		// Velocity-only: no reference angle, position error or spring bias.
-		b3Vec3 impulse = b3Solve3( k, rhs );
+		b3Vec3 impulse = b3SolveAngularRows( k, rhs, joint->angularVelocityMask );
 		joint->angularVelocityImpulse = b3Add( joint->angularVelocityImpulse, impulse );
 		b3Vec3 angularImpulse = b3MulMV( frame, impulse );
 		wA = b3Sub( wA, b3MulMV( iA, angularImpulse ) );

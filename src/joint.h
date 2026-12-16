@@ -221,6 +221,7 @@ typedef struct b3MotionLockJoint
 
 	// This indicates the linear block solve would have no off-diagonal elements.
 	bool diagonal;
+	bool centeredWorldLock;
 
 	// Angular velocity constraint impulse in frame A.
 	b3Vec3 angularVelocityImpulse;
