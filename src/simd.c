@@ -260,9 +260,11 @@ bool b3TestBoundsTriangleOverlap( b3V32 nodeCenter, b3V32 nodeExtent, b3V32 vert
 	return true;
 }
 
-float b3IntersectRayTriangle( b3V32 rayStart, b3V32 rayDelta, b3V32 vertex1, b3V32 vertex2, b3V32 vertex3 )
+B3_FORCE_INLINE float b3IntersectRayTriangleInternal( b3V32 rayStart, b3V32 rayDelta, b3V32 vertex1, b3V32 vertex2,
+													b3V32 vertex3, bool twoSided )
 {
-	// Test if ray intersects this triangle sharing same calculations for each triangle
+	// Adjacent triangles use the same midpoint and opposite edge vectors, so
+	// rounding at a shared edge cannot put the ray outside both triangles.
 	{
 		b3V32 edge1 = b3SubV( vertex3, vertex2 );
 		b3V32 edge2 = b3SubV( vertex1, vertex3 );
@@ -282,7 +284,7 @@ float b3IntersectRayTriangle( b3V32 rayStart, b3V32 rayDelta, b3V32 vertex1, b3V
 		b3V32 rayDeltaZ = b3SplatZV( rayDelta );
 
 		b3V32 volumes = b3AddV( b3AddV( b3MulV( normal1, rayDeltaX ), b3MulV( normal2, rayDeltaY ) ), b3MulV( normal3, rayDeltaZ ) );
-		if ( b3AnyLess3V( volumes, b3_zeroV ) )
+		if ( b3AnyLess3V( volumes, b3_zeroV ) && ( !twoSided || b3AnyGreater3V( volumes, b3_zeroV ) ) )
 		{
 			return -1.0f;
 		}
@@ -294,16 +296,26 @@ float b3IntersectRayTriangle( b3V32 rayStart, b3V32 rayDelta, b3V32 vertex1, b3V
 	b3V32 normal = b3CrossV( edge1, edge2 );
 
 	b3V32 denominator = b3Dot3V( normal, rayDelta );
-	if ( b3AnyGreaterEq3V( denominator, b3_zeroV ) )
+	if ( twoSided ? b3GetXV( denominator ) == 0.0f : b3AnyGreaterEq3V( denominator, b3_zeroV ) )
 	{
 		return -1.0f;
 	}
 
 	b3V32 lambda = b3DivV( b3Dot3V( normal, b3SubV( vertex1, rayStart ) ), denominator );
-	if ( b3AnyLessEq3V( lambda, b3_zeroV ) )
+	if ( twoSided ? b3AnyLess3V( lambda, b3_zeroV ) : b3AnyLessEq3V( lambda, b3_zeroV ) )
 	{
 		return -1.0f;
 	}
 
 	return b3GetXV( lambda );
+}
+
+float b3IntersectRayTriangle( b3V32 rayStart, b3V32 rayDelta, b3V32 vertex1, b3V32 vertex2, b3V32 vertex3 )
+{
+	return b3IntersectRayTriangleInternal( rayStart, rayDelta, vertex1, vertex2, vertex3, false );
+}
+
+float b3IntersectRayTriangleTwoSided( b3V32 rayStart, b3V32 rayDelta, b3V32 vertex1, b3V32 vertex2, b3V32 vertex3 )
+{
+	return b3IntersectRayTriangleInternal( rayStart, rayDelta, vertex1, vertex2, vertex3, true );
 }

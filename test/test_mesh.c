@@ -1404,6 +1404,27 @@ static int MeshGhostOracle( void )
 	return 0;
 }
 
+static int MeshSharedEdgeRay( void )
+{
+	// Both triangles must not reject the same oblique ray at their shared diagonal.
+	b3Vec3 vertices[] = { { -1, 0, -1 }, { 1, 0, -1 }, { -1, 0, 1 }, { 1, 0, 1 } };
+	int32_t indices[] = { 0, 2, 1, 1, 2, 3 };
+	b3MeshDef def = { .vertices = vertices, .indices = indices, .vertexCount = 4, .triangleCount = 2 };
+	b3MeshData* data = b3CreateMesh( &def, NULL, 0 );
+	ENSURE( data != NULL );
+	b3Mesh mesh = { .data = data, .scale = { 1, 1, 1 } };
+	b3RayCastInput ray = { .origin = { -0.45f, -0.1f, -1.85f }, .translation = { 1.4f, 0.2f, 3.2f }, .maxFraction = 1.0f };
+	ENSURE( !b3RayCastMesh( &mesh, &ray ).hit );
+	b3CastOutput hit = b3RayCastMeshTwoSided( &mesh, &ray );
+	ENSURE( hit.hit && hit.fraction == 0.5f && hit.normal.y == -1.0f );
+	ray.origin.y = 0.1f;
+	ray.translation.y = -0.2f;
+	hit = b3RayCastMesh( &mesh, &ray );
+	ENSURE( hit.hit && hit.fraction == 0.5f && hit.normal.y == 1.0f );
+	b3DestroyMesh( data );
+	return 0;
+}
+
 static int MeshTwoSidedRay( void )
 {
 	// The nearer surface is back-facing from either end. Reversing a closest ray
@@ -1455,6 +1476,7 @@ static int MeshTwoSidedRay( void )
 
 int MeshTest( void )
 {
+	RUN_SUBTEST( MeshSharedEdgeRay );
 	RUN_SUBTEST( MeshTwoSidedRay );
 	RUN_SUBTEST( MeshDenseStride );
 	RUN_SUBTEST( MeshFatStride );
