@@ -2914,30 +2914,6 @@ b3AABB b3ComputeMeshAABB( const b3MeshData* shape, b3Transform transform, b3Vec3
 	return b3AABB_Transform( transform, bounds );
 }
 
-// Two-sided segment/triangle test. Test barycentric numerators before dividing.
-// Unlike the one-sided test, a fraction of 0 can be a real hit.
-static float b3TwoSidedTriangleFraction( const b3RayCastInput* input, b3Vec3 a, b3Vec3 b, b3Vec3 c )
-{
-	b3Vec3 ab = b3Sub( b, a );
-	b3Vec3 ac = b3Sub( c, a );
-	b3Vec3 p = b3Cross( input->translation, ac );
-	float determinant = b3Dot( ab, p );
-	if ( determinant == 0.0f )
-	{
-		return -1.0f;
-	}
-	b3Vec3 offset = b3Sub( input->origin, a );
-	b3Vec3 q = b3Cross( offset, ab );
-	float sign = determinant < 0.0f ? -1.0f : 1.0f;
-	float u = sign * b3Dot( offset, p );
-	float v = sign * b3Dot( input->translation, q );
-	if ( u < 0.0f || v < 0.0f || u + v > sign * determinant )
-	{
-		return -1.0f;
-	}
-	return b3Dot( ac, q ) / determinant;
-}
-
 static b3CastOutput b3RayCastMeshInternal( const b3Mesh* mesh, const b3RayCastInput* input, bool twoSided )
 {
 	const b3MeshData* data = mesh->data;
@@ -3010,7 +2986,7 @@ static b3CastOutput b3RayCastMeshInternal( const b3Mesh* mesh, const b3RayCastIn
 					b3V32 v2 = b3LoadV( &vertex2.x );
 					b3V32 v3 = b3LoadV( &vertex3.x );
 
-					float alpha = twoSided ? b3TwoSidedTriangleFraction( input, vertex1, vertex2, vertex3 )
+					float alpha = twoSided ? b3IntersectRayTriangleTwoSided( rayStart, rayDelta, v1, v2, v3 )
 										   : b3IntersectRayTriangle( rayStart, rayDelta, v1, v2, v3 );
 
 					if ( alpha >= 0.0f && ( alpha < bestOutput.fraction || ( !bestOutput.hit && alpha == bestOutput.fraction ) ) )

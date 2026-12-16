@@ -417,6 +417,8 @@ static inline bool b3TestBoundsRayOverlap( b3V32 nodeMin, b3V32 nodeMax, b3V32 r
 bool b3TestBoundsTriangleOverlap( b3V32 nodeCenter, b3V32 nodeExtent, b3V32 vertex1, b3V32 vertex2, b3V32 vertex3 );
 // Unclipped positive ray parameter, or -1 for a miss. The caller applies maxFraction.
 float b3IntersectRayTriangle( b3V32 rayStart, b3V32 rayDelta, b3V32 vertex1, b3V32 vertex2, b3V32 vertex3 );
+// Either winding, including the ray origin. Parallel rays still miss.
+float b3IntersectRayTriangleTwoSided( b3V32 rayStart, b3V32 rayDelta, b3V32 vertex1, b3V32 vertex2, b3V32 vertex3 );
 
 B3_FORCE_INLINE b3AABB b3UnionV( b3AABB a, b3AABB b )
 {
