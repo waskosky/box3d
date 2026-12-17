@@ -948,6 +948,16 @@ static void b3UpdateInverseInertia( b3BodySim* bodySim )
 	}
 }
 
+static void b3InvalidateBodyContactRecycling( b3World* world, const b3Body* body )
+{
+	for ( int key = body->headContactKey; key != B3_NULL_INDEX; )
+	{
+		b3Contact* contact = b3Array_Get( world->contacts, key >> 1 );
+		contact->flags &= ~b3_relativeTransformValid;
+		key = contact->edges[key & 1].nextKey;
+	}
+}
+
 void b3UpdateBodyMassData( b3World* world, b3Body* body )
 {
 	b3BodySim* bodySim = b3GetBodySim( world, body );
@@ -1082,17 +1092,7 @@ void b3UpdateBodyMassData( b3World* world, b3Body* body )
 	}
 
 	// When the center of mass changes, any cached contact manifold becomes invalid.
-	int edgeKey = body->headContactKey;
-	while ( edgeKey != B3_NULL_INDEX )
-	{
-		int contactId = edgeKey >> 1;
-		int edgeIndex = edgeKey & 1;
-
-		b3Contact* contact = b3Array_Get( world->contacts, contactId );
-		contact->flags &= ~b3_relativeTransformValid;
-
-		edgeKey = contact->edges[edgeIndex].nextKey;
-	}
+	b3InvalidateBodyContactRecycling( world, body );
 
 	b3UpdateIsotropicInertia( world, body, bodySim );
 }
@@ -1974,17 +1974,7 @@ void b3Body_SetMassData( b3BodyId bodyId, b3MassData massData )
 	}
 
 	// When the center of mass changes, any cached contact manifold becomes invalid.
-	int edgeKey = body->headContactKey;
-	while ( edgeKey != B3_NULL_INDEX )
-	{
-		int contactId = edgeKey >> 1;
-		int edgeIndex = edgeKey & 1;
-
-		b3Contact* contact = b3Array_Get( world->contacts, contactId );
-		contact->flags &= ~b3_relativeTransformValid;
-
-		edgeKey = contact->edges[edgeIndex].nextKey;
-	}
+	b3InvalidateBodyContactRecycling( world, body );
 }
 
 b3MassData b3Body_GetMassData( b3BodyId bodyId )
@@ -2592,12 +2582,18 @@ void b3Body_EnableHitEvents( b3BodyId bodyId, bool flag )
 	B3_REC( world, BodyEnableHitEvents, bodyId, flag );
 
 	b3Body* body = b3GetBodyFullId( world, bodyId );
+	bool changed = false;
 	int shapeId = body->headShapeId;
 	while ( shapeId != B3_NULL_INDEX )
 	{
 		b3Shape* shape = b3Array_Get( world->shapes, shapeId );
-		b3SetShapeHitEvents( world, shape, flag );
+		changed |= b3SetShapeHitFlag( world, shape, flag );
 		shapeId = shape->nextShapeId;
+	}
+	// The contact list belongs to the body. Visit it once, not per fixture.
+	if ( changed )
+	{
+		b3InvalidateBodyContactRecycling( world, body );
 	}
 }
 

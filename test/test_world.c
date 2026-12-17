@@ -492,7 +492,23 @@ static int TestHitEventSubscriptions( void )
 	b3Shape_EnableHitEvents( b, false );
 	b3Body_EnableHitEvents( body, false );
 	ENSURE( world->hitEventShapeCount == 0 );
+
+	// Both fixtures already touch the floor with recycling active. A bulk
+	// subscription must refresh both contacts before the very next solve.
+	b3BodyDef floorDef = b3DefaultBodyDef();
+	floorDef.position.y = -1.0f;
+	b3BoxHull floor = b3MakeBoxHull( 4.0f, 0.5f, 1.0f );
+	sd.enableHitEvents = false;
+	b3CreateHullShape( b3CreateBody( id, &floorDef ), &sd, &floor.base );
+	for ( int i = 0; i < 6; ++i )
+	{
+		b3World_Step( id, 1.0f / 60.0f, 4 );
+	}
+	ENSURE( b3World_GetCounters( id ).recycledContactCount == 2 );
 	b3Body_EnableHitEvents( body, true );
+	b3Body_SetLinearVelocity( body, (b3Vec3){ 0.0f, -5.0f, 0.0f } );
+	b3World_Step( id, 1.0f / 60.0f, 4 );
+	ENSURE( b3World_GetContactEvents( id ).hitCount == 2 );
 	b3DestroyShape( b, true );
 	ENSURE( world->hitEventShapeCount == 1 );
 	b3DestroyBody( body );

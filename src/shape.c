@@ -1669,15 +1669,15 @@ bool b3Shape_ArePreSolveEventsEnabled( b3ShapeId shapeId )
 	return shape->flags & b3_enablePreSolveEvents;
 }
 
-void b3SetShapeHitEvents( b3World* world, b3Shape* shape, bool flag )
+bool b3SetShapeHitFlag( b3World* world, b3Shape* shape, bool flag )
 {
 	if ( ( ( shape->flags & b3_enableHitEvents ) != 0 ) == flag )
 	{
-		return;
+		return false;
 	}
 	world->hitEventShapeCount += flag ? 1 : -1;
 	shape->flags = flag ? shape->flags | b3_enableHitEvents : shape->flags & ~b3_enableHitEvents;
-	b3InvalidateContactRecycling( world, shape );
+	return true;
 }
 
 void b3Shape_EnableHitEvents( b3ShapeId shapeId, bool flag )
@@ -1690,7 +1690,11 @@ void b3Shape_EnableHitEvents( b3ShapeId shapeId, bool flag )
 
 	B3_REC( world, ShapeEnableHitEvents, shapeId, flag );
 
-	b3SetShapeHitEvents( world, b3GetShape( world, shapeId ), flag );
+	b3Shape* shape = b3GetShape( world, shapeId );
+	if ( b3SetShapeHitFlag( world, shape, flag ) )
+	{
+		b3InvalidateContactRecycling( world, shape );
+	}
 }
 
 bool b3Shape_AreHitEventsEnabled( b3ShapeId shapeId )
