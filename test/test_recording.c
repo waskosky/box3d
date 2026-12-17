@@ -1721,6 +1721,7 @@ static int AllOps( void )
 		if ( i == 6 )
 		{
 			b3Body_ApplyLinearImpulseToCenter( capsuleBodyId, (b3Vec3){ 2.0f, 0.0f, 0.0f }, true );
+			b3World_SetFluidTimeStep( worldId, timeStep );
 			b3Body_ApplyBuoyancyWithGravity( capsuleBodyId, (b3Vec3){ 0, 1, 0 }, (b3Pos){ 0, 100, 0 }, 1.0f,
 											b3Vec3_zero, 2.0f, 1.0f, (b3Vec3){ 0, -2, 0 }, true );
 			b3Body_SetGravityScale( bodyId, 1.0f );

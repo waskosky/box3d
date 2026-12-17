@@ -1091,6 +1091,13 @@ static int ShapeWindStabilityTest( void )
 	ENSURE( b3Body_GetLinearVelocity( boxBodyId ).x > 19.0f );
 	ENSURE( b3Length( b3Body_GetAngularVelocity( spinBodyId ) ) < 0.9f * initialSpinSpeed );
 
+	// A long tick after a short one must still stop at the wind speed.
+	b3Body_SetLinearVelocity( sphereBodyId, b3Vec3_zero );
+	b3World_SetFluidTimeStep( worldId, 1.0f / 15.0f );
+	b3Shape_ApplyWind( sphereShapeId, wind, 1.0f, 0.0f, true );
+	b3World_Step( worldId, 1.0f / 15.0f, 4 );
+	ENSURE_SMALL( b3Body_GetLinearVelocity( sphereBodyId ).x - wind.x, 0.001f );
+
 	b3DestroyWorld( worldId );
 	return 0;
 }
@@ -1462,6 +1469,13 @@ static int BodyBuoyancyDragTest( void )
 	b3World_Step( world, dt, 1 );
 	ENSURE_SMALL( b3Length( b3Body_GetAngularVelocity( body ) ), 0.001f );
 	ENSURE_SMALL( b3Body_GetLinearVelocity( body ).y - 1.0f, 0.001f );
+
+	// Check the shared limit against the consuming step, not the previous one.
+	b3Body_SetLinearVelocity( body, b3Vec3_zero );
+	b3World_SetFluidTimeStep( world, 4.0f * dt );
+	b3Body_ApplyBuoyancyWithGravity( body, up, (b3Pos){ 0, 5, 0 }, 1000, current, 2, 2, b3Vec3_zero, false );
+	b3World_Step( world, 4.0f * dt, 4 );
+	ENSURE_SMALL( b3Length( b3Sub( b3Body_GetLinearVelocity( body ), current ) ), 0.001f );
 	b3DestroyWorld( world );
 	return 0;
 }

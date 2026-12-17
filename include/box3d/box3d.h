@@ -56,6 +56,12 @@ B3_API bool b3World_IsValid( b3WorldId id );
 /// accuracy. Usually 4.
 B3_API void b3World_Step( b3WorldId worldId, float timeStep, int subStepCount );
 
+/// For variable timesteps, supply the upcoming full step duration in seconds before
+/// applying wind or buoyancy, before launching any parallel fluid jobs. Drag limits
+/// are computed at force submission. Each step restores the default (last step).
+/// Zero suppresses fluid loads. Does not change the solver step or substep count.
+B3_API void b3World_SetFluidTimeStep( b3WorldId worldId, float timeStep );
+
 /// The pull model for tasking. Instead of getting task callbacks from b3World_Step you can call
 /// this to kick off a step and get an array of tasks to execute.
 B3_API b3TaskBatch b3World_BeginStep( b3WorldId worldId, float timeStep, int subStepCount );
@@ -1158,8 +1164,8 @@ B3_API b3Vec3 b3Shape_GetClosestPoint( b3ShapeId shapeId, b3Vec3 target );
 
 /// Apply a wind force to the body for this shape using the density of air. This considers
 /// the projected area of the shape in the wind direction. This also considers
-/// the relative velocity of the shape. This function returns early if the world has not been
-/// stepped or it has been stepped with a zero time step. The wind is clamped internally for stability.
+/// the relative velocity of the shape. Wind is clamped for the last step duration
+/// or the duration supplied by b3World_SetFluidTimeStep. No force for a zero duration.
 /// @param shapeId the shape id
 /// @param wind the wind velocity in world space
 /// @param drag the drag coefficient, the force that opposes the relative velocity
@@ -1167,9 +1173,8 @@ B3_API b3Vec3 b3Shape_GetClosestPoint( b3ShapeId shapeId, b3Vec3 target );
 /// @param wake should this wake the body
 B3_API void b3Shape_ApplyWind( b3ShapeId shapeId, b3Vec3 wind, float drag, float lift, bool wake );
 
-/// Apply a buoyancy force to the body for this shape using the density of water. This function returns early if the
-/// world has not been stepped or it has been stepped with a zero time step. The drag is clamped internally for
-/// stability.
+/// Apply a buoyancy force to the body for this shape using the density of water. Drag is clamped for
+/// the last step duration or the duration supplied by b3World_SetFluidTimeStep. No force for a zero duration.
 /// @param shapeId the shape id
 /// @param waterNormal the unit normal of the water surface, pointing up out of the water.
 /// @param waterPosition a world position on the water surface.

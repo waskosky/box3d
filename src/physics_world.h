@@ -289,7 +289,7 @@ typedef struct b3World
 	// latest inverse sub-step
 	float inv_h;
 
-	// latest inverse full-step
+	// Inverse full step for fluid loads. Defaults to the most recent step.
 	float inv_dt;
 
 	uint16_t worldId;

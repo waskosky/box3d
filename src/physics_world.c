@@ -1979,7 +1979,7 @@ void b3World_Draw( b3WorldId worldId, b3DebugDraw* draw, uint64_t maskBits )
 								else if ( draw->drawContactForces )
 								{
 									// Hack inv_dt for single step debugging
-									float inv_dt = world->inv_dt > 0.0f ? world->inv_dt : 60.0f;
+									float inv_dt = world->stepContext->inv_dt > 0.0f ? world->stepContext->inv_dt : 60.0f;
 									float force = mp->totalNormalImpulse * inv_dt;
 									b3Pos p1 = p;
 									b3Pos p2 = b3OffsetPos( p1, b3MulSV( draw->forceScale * force, normal ) );
@@ -2025,7 +2025,7 @@ void b3World_Draw( b3WorldId worldId, b3DebugDraw* draw, uint64_t maskBits )
 							if ( draw->drawContactForces )
 							{
 								// Hack inv_dt for single step debugging
-								float inv_dt = world->inv_dt > 0.0f ? world->inv_dt : 60.0f;
+								float inv_dt = world->stepContext->inv_dt > 0.0f ? world->stepContext->inv_dt : 60.0f;
 								frictionAnchor = b3MulSV( 1.0f / totalWeight, frictionAnchor );
 								b3Pos p1 = b3OffsetPos( contactCenter, frictionAnchor );
 								b3Vec3 frictionForce = b3MulSV( 0.5f * inv_dt, manifold->frictionImpulse );
@@ -2612,6 +2612,19 @@ void b3World_SetContactTuning( b3WorldId worldId, float hertz, float dampingRati
 	world->contactHertz = b3ClampFloat( hertz, 0.0f, FLT_MAX );
 	world->contactDampingRatio = b3ClampFloat( dampingRatio, 0.0f, FLT_MAX );
 	world->contactSpeed = b3ClampFloat( contactSpeed, 0.0f, FLT_MAX );
+}
+
+void b3World_SetFluidTimeStep( b3WorldId worldId, float timeStep )
+{
+	B3_CHECK_INPUT( b3IsValidFloat( timeStep ) && timeStep >= 0.0f );
+	b3World* world = b3GetUnlockedWorldFromId( worldId );
+	if ( world == NULL )
+	{
+		return;
+	}
+
+	B3_REC( world, WorldSetFluidTimeStep, worldId, timeStep );
+	world->inv_dt = timeStep > 0.0f ? 1.0f / timeStep : 0.0f;
 }
 
 void b3World_SetContactRecycleDistance( b3WorldId worldId, float recycleDistance )

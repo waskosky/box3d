@@ -50,7 +50,7 @@ typedef struct b3World b3World;
 #define B3_REC_VERSION_MAJOR 9 // buoyancy
 
 // Minor tracks op-stream additions that keep the 48 byte header shape.
-#define B3_REC_VERSION_MINOR 16 // body-wide buoyancy
+#define B3_REC_VERSION_MINOR 17 // upcoming fluid timestep
 
 // File header, fixed 48 bytes. Contains the registry locator so the player
 // can load geometry before replaying any ops.
