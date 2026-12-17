@@ -1,4 +1,27 @@
-# Upstream integration, 2026-12-06
+# Upstream integration
+
+## 2026-12-17 — buoyancy and impact velocities
+
+Merged [`erincatto/box3d` through `804557e`](https://github.com/erincatto/box3d/commit/804557eb957ae77454c33f09b34a23bd4ffb0708)
+onto downstream [`3580f88`](https://github.com/waskosky/box3d/commit/3580f88c5c23218c8bf2383fa1963ac787aa12ad).
+The two changes since `c49bcc6` applied without source conflicts:
+
+- [#262](https://github.com/erincatto/box3d/pull/262) adds per-shape
+  buoyancy for spheres, capsules and convex hulls. Wind now limits forces
+  internally; remove the former `maxSpeed` argument from `b3Shape_ApplyWind`.
+  The recording format is now **9.12**; snapshot layout stays **14**.
+  Use the matching old player for 8.x recordings.
+- [#264](https://github.com/erincatto/box3d/pull/264) adds both bodies'
+  incoming linear and angular velocities to `b3ContactHitEvent`. Recompile
+  consumers with matching headers and libraries because the event size changed.
+
+On Intel macOS all 32 native suites passed in both Release float and
+assertion-enabled RelWithDebInfo double precision, including threaded
+buoyancy replay, hit events, determinism, surface contacts and 806/806
+CCD controls per build. No golden values or test thresholds changed.
+This sync does not change existing consumer pins or qualify their binaries.
+
+## 2026-12-06 — task API, motion locks and vehicles
 
 Merged `erincatto/box3d` main through
 [`c49bcc63b0a4adabab43042cdcafd6cf9d5cedf3`](https://github.com/erincatto/box3d/commit/c49bcc63b0a4adabab43042cdcafd6cf9d5cedf3)
@@ -8,7 +31,7 @@ manifold allocation cap, recycled-contact/CCD fixes, tire joints/vehicle support
 new regressions and sample fixes. It is a source integration, not a release or
 qualification of any consumer's embedded binaries.
 
-## Downstream reconciliation
+### Downstream reconciliation
 
 - Keep moving-mesh triangle bounds in mesh-local coordinates, safe joint-partner
   waking before body-type changes, and static-only-shape rejection without
@@ -38,7 +61,7 @@ The double-precision ragdoll golden is step **428**, hash **0x99253C9C**.
 Worker-count and SIMD equality checks remain enabled. Cross-platform values
 must also be checked before baseline promotion.
 
-## Consumer API migration
+### Consumer API migration
 
 This update intentionally retains upstream's API changes, not compatibility
 overlays. Native consumers must rebuild and migrate before changing their pin:
@@ -59,7 +82,7 @@ An adapter on the old immutable native pin stays there until its API migration,
 regressions and matching browser builds are qualified. The fork itself does not
 depend on that consumer migration or upstream acceptance.
 
-## Validation
+### Validation
 
 Local macOS x86_64 validation passed the full native suite in Release float and
 assertion-enabled RelWithDebInfo double precision, including upstream StepTest,

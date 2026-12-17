@@ -17,8 +17,10 @@ We maintain tested native fixes here without waiting for upstream acceptance.
 Upstream updates are reviewed and integrated while preserving our fixes and tests.
 This is independent of any application or engine adapter.
 
-The upstream integration includes main through `c49bcc63b0a4adabab43042cdcafd6cf9d5cedf3`.
-It adopts upstream's rigid post-TOI contact response while retaining the solid
+The upstream integration includes main through [`804557e`](https://github.com/erincatto/box3d/commit/804557eb957ae77454c33f09b34a23bd4ffb0708),
+including convex buoyancy and pre-impact velocities. Rebuild against the new
+hit-event layout and remove the `maxSpeed` argument from `b3Shape_ApplyWind`.
+The fork uses upstream's rigid post-TOI contact response while retaining the solid
 mesh/heightfield rest offset and `CCDResponseTest` (806 response/sensor cases).
 Downstream moving-mesh bounds, body-type lifecycle guards, query APIs, awake-body
 enumeration, non-moving surface velocities and complete friction reports remain.

@@ -145,8 +145,9 @@ The optional surface-velocity callback and its host-owned values are likewise no
 captured. A recording of a world using that provider is not self-contained: the
 same provider/state must be installed before replaying its steps. The manifold's
 full-tick friction impulse is stored in snapshot layout version 14, together with
-the upstream motion-lock joint layout. Recording format is 8.12; older layouts
-are rejected by the existing version/layout gates.
+the upstream motion-lock joint layout. Recording format 9.12 adds buoyancy
+and changes the wind payload. Use the original player for 8.x recordings;
+the new player rejects incompatible major versions and snapshot layouts.
 
 This machinery is currently internal, used only to seed and replay recordings. Box3D does not yet
 expose a standalone save-state / restore API.
