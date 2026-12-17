@@ -974,6 +974,11 @@ static void b3RecDispatch_BodySetAwake( const b3RecArgs_BodySetAwake* a, b3RecRe
 	b3Body_SetAwake( b3RecMakeBodyId( rdr, a->body ), a->awake );
 }
 
+static void b3RecDispatch_BodyRequestSleep( const b3RecArgs_BodyRequestSleep* a, b3RecReader* rdr )
+{
+	b3Body_RequestSleep( b3RecMakeBodyId( rdr, a->body ) );
+}
+
 static void b3RecDispatch_BodyEnableSleep( const b3RecArgs_BodyEnableSleep* a, b3RecReader* rdr )
 {
 	b3Body_EnableSleep( b3RecMakeBodyId( rdr, a->body ), a->flag );

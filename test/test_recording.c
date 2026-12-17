@@ -1393,6 +1393,7 @@ static int AllOps( void )
 	b3Body_ApplyMassFromShapes( bodyId );
 	b3Body_SetType( capsuleBodyId, b3_kinematicBody );
 	b3Body_SetType( capsuleBodyId, b3_dynamicBody );
+	b3Body_RequestSleep( bodyId );
 	b3Body_SetAwake( bodyId, true );
 
 	// Kinematic body to exercise SetTargetTransform

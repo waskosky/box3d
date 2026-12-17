@@ -50,8 +50,11 @@ enum b3BodyFlags
 
 	b3_enableGyroscopicTorque = 0x00000800,
 
+	// Explicit sleep requests are votes for this step only, not automatic sleep timers.
+	b3_sleepRequested = 0x00001000,
+
 	// These flags are transient per time step. These may be different across b3Body, b3BodySim, and b3BodyState.
-	b3_bodyTransientFlags = b3_isSpeedCapped | b3_hadTimeOfImpact,
+	b3_bodyTransientFlags = b3_isSpeedCapped | b3_hadTimeOfImpact | b3_sleepRequested,
 };
 
 // Body organizational details that are not used in the solver.

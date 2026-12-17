@@ -331,6 +331,7 @@ bool b3IsBodyAwake( b3World* world, b3Body* body )
 
 bool b3WakeBody( b3World* world, b3Body* body )
 {
+	body->flags &= ~b3_sleepRequested;
 	if ( body->setIndex >= b3_firstSleepingSet )
 	{
 		b3WakeSolverSet( world, body->setIndex );
@@ -1361,6 +1362,7 @@ void b3Body_SetTargetTransform( b3BodyId bodyId, b3WorldTransform target, float 
 
 	B3_ASSERT( body->setIndex == b3_awakeSet );
 
+	body->flags &= ~b3_sleepRequested;
 	b3BodyState* state = b3GetBodyState( world, body );
 	state->linearVelocity = linearVelocity;
 	state->angularVelocity = angularVelocity;
@@ -1402,6 +1404,19 @@ b3Vec3 b3Body_GetWorldPointVelocity( b3BodyId bodyId, b3Pos worldPoint )
 	return v;
 }
 
+static void b3PrepareBodyLoad( b3World* world, b3Body* body, bool wake )
+{
+	if ( wake && body->setIndex >= b3_firstSleepingSet )
+	{
+		b3WakeBodyWithLock( world, body );
+	}
+	else if ( body->flags & b3_sleepRequested )
+	{
+		// A new load on an awake body supersedes its pending request.
+		body->flags &= ~b3_sleepRequested;
+	}
+}
+
 void b3Body_ApplyForce( b3BodyId bodyId, b3Vec3 force, b3Pos point, bool wake )
 {
 	B3_CHECK_INPUT( b3IsValidVec3( force ) );
@@ -1413,10 +1428,7 @@ void b3Body_ApplyForce( b3BodyId bodyId, b3Vec3 force, b3Pos point, bool wake )
 
 	b3Body* body = b3GetBodyFullId( world, bodyId );
 
-	if ( wake && body->setIndex >= b3_firstSleepingSet )
-	{
-		b3WakeBodyWithLock( world, body );
-	}
+	b3PrepareBodyLoad( world, body, wake );
 
 	if ( body->setIndex == b3_awakeSet )
 	{
@@ -1436,10 +1448,7 @@ void b3Body_ApplyForceToCenter( b3BodyId bodyId, b3Vec3 force, bool wake )
 
 	b3Body* body = b3GetBodyFullId( world, bodyId );
 
-	if ( wake && body->setIndex >= b3_firstSleepingSet )
-	{
-		b3WakeBodyWithLock( world, body );
-	}
+	b3PrepareBodyLoad( world, body, wake );
 
 	if ( body->setIndex == b3_awakeSet )
 	{
@@ -1458,10 +1467,7 @@ void b3Body_ApplyTorque( b3BodyId bodyId, b3Vec3 torque, bool wake )
 
 	b3Body* body = b3GetBodyFullId( world, bodyId );
 
-	if ( wake && body->setIndex >= b3_firstSleepingSet )
-	{
-		b3WakeBodyWithLock( world, body );
-	}
+	b3PrepareBodyLoad( world, body, wake );
 
 	if ( body->setIndex == b3_awakeSet )
 	{
@@ -1481,10 +1487,7 @@ void b3Body_ApplyLinearImpulse( b3BodyId bodyId, b3Vec3 impulse, b3Pos point, bo
 
 	b3Body* body = b3GetBodyFullId( world, bodyId );
 
-	if ( wake && body->setIndex >= b3_firstSleepingSet )
-	{
-		b3WakeBodyWithLock( world, body );
-	}
+	b3PrepareBodyLoad( world, body, wake );
 
 	if ( body->setIndex == b3_awakeSet )
 	{
@@ -1516,10 +1519,7 @@ void b3Body_ApplyLinearImpulseToCenter( b3BodyId bodyId, b3Vec3 impulse, bool wa
 
 	b3Body* body = b3GetBodyFullId( world, bodyId );
 
-	if ( wake && body->setIndex >= b3_firstSleepingSet )
-	{
-		b3WakeBodyWithLock( world, body );
-	}
+	b3PrepareBodyLoad( world, body, wake );
 
 	if ( body->setIndex == b3_awakeSet )
 	{
@@ -1550,11 +1550,7 @@ void b3Body_ApplyAngularImpulse( b3BodyId bodyId, b3Vec3 impulse, bool wake )
 	b3Body* body = b3Array_Get( world->bodies, id );
 	B3_ASSERT( body->generation == bodyId.generation );
 
-	if ( wake && body->setIndex >= b3_firstSleepingSet )
-	{
-		// this will not invalidate body pointer
-		b3WakeBodyWithLock( world, body );
-	}
+	b3PrepareBodyLoad( world, body, wake );
 
 	if ( body->setIndex == b3_awakeSet )
 	{
@@ -2094,11 +2090,11 @@ void b3Body_SetAwake( b3BodyId bodyId, bool awake )
 
 	b3Body* body = b3GetBodyFullId( world, bodyId );
 
-	if ( awake && body->setIndex >= b3_firstSleepingSet )
+	if ( awake )
 	{
 		b3WakeBody( world, body );
 	}
-	else if ( awake == false && body->setIndex == b3_awakeSet )
+	else if ( body->setIndex == b3_awakeSet )
 	{
 		b3Island* island = b3Array_Get( world->islands, body->islandId );
 		if ( island->constraintRemoveCount > 0 )
@@ -2110,6 +2106,66 @@ void b3Body_SetAwake( b3BodyId bodyId, bool awake )
 		b3TrySleepIsland( world, body->islandId );
 	}
 
+	world->locked = false;
+}
+
+void b3Body_RequestSleep( b3BodyId bodyId )
+{
+	b3World* world = b3GetUnlockedWorld( bodyId.world0 );
+	if ( world == NULL )
+	{
+		return;
+	}
+
+	B3_REC( world, BodyRequestSleep, bodyId );
+	b3Body* body = b3GetBodyFullId( world, bodyId );
+	if ( body->setIndex != b3_awakeSet || body->type != b3_dynamicBody )
+	{
+		return;
+	}
+
+	world->locked = true;
+	b3BodyState* state = b3GetBodyState( world, body );
+	state->linearVelocity = b3Vec3_zero;
+	state->angularVelocity = b3Vec3_zero;
+	body->flags |= b3_sleepRequested;
+
+	// Removed joints/contacts may have separated the requesting body from its old peers.
+	b3Island* island = b3Array_Get( world->islands, body->islandId );
+	if ( island->constraintRemoveCount > 0 )
+	{
+		b3SplitIsland( world, body->islandId );
+		island = b3Array_Get( world->islands, body->islandId );
+	}
+
+	// Start next to this body so sequential requests don't rescan a growing prefix.
+	int index = body->islandIndex;
+	for ( int i = 1; i < island->bodies.count; ++i )
+	{
+		index = index + 1 == island->bodies.count ? 0 : index + 1;
+		b3Body* peer = b3Array_Get( world->bodies, island->bodies.data[index] );
+		if ( peer->flags & b3_sleepRequested )
+		{
+			continue;
+		}
+
+		// An idle support can sleep with its riders. Never discard a kinematic drive.
+		if ( peer->type == b3_kinematicBody && ( peer->flags & b3_enableSleep ) != 0 )
+		{
+			const b3BodyState* driver = b3GetBodyState( world, peer );
+			b3Vec3 v = driver->linearVelocity;
+			b3Vec3 w = driver->angularVelocity;
+			if ( v.x == 0 && v.y == 0 && v.z == 0 && w.x == 0 && w.y == 0 && w.z == 0 )
+			{
+				continue;
+			}
+		}
+
+		world->locked = false;
+		return;
+	}
+
+	b3TrySleepIsland( world, body->islandId );
 	world->locked = false;
 }
 

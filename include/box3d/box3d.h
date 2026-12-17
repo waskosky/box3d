@@ -755,6 +755,13 @@ B3_API bool b3Body_IsAwake( b3BodyId bodyId );
 /// sleep, which can be expensive and possibly unintuitive.
 B3_API void b3Body_SetAwake( b3BodyId bodyId, bool awake );
 
+/// Stop this dynamic body without stopping its neighbors. An isolated body sleeps
+/// immediately. A connected island sleeps only if all dynamic members request
+/// sleep before the next step and any kinematic members are still and allow sleep.
+/// Otherwise the solver can move the body again.
+/// A wake command cancels a pending request. Does not change automatic sleep.
+B3_API void b3Body_RequestSleep( b3BodyId bodyId );
+
 /// Enable or disable sleeping for this body. If sleeping is disabled the body will wake.
 B3_API void b3Body_EnableSleep( b3BodyId bodyId, bool enableSleep );
 

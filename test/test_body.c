@@ -890,8 +890,75 @@ static int StaleMoveIndexSleep( void )
 	return 0;
 }
 
+static int IndividualSleepRequests( void )
+{
+	b3WorldDef worldDef = b3DefaultWorldDef();
+	worldDef.gravity = b3Vec3_zero;
+	b3WorldId world = b3CreateWorld( &worldDef );
+	b3BodyDef def = b3DefaultBodyDef();
+	def.type = b3_dynamicBody;
+	def.linearVelocity.x = 3.0f;
+	def.angularVelocity.y = 1.0f;
+	b3BodyId a = b3CreateBody( world, &def );
+	def.position.x = 2.0f;
+	def.enableSleep = false;
+	b3BodyId b = b3CreateBody( world, &def );
+	b3ShapeDef shapeDef = b3DefaultShapeDef();
+	b3Sphere sphere = { b3Vec3_zero, 0.25f };
+	b3CreateSphereShape( a, &shapeDef, &sphere );
+	b3CreateSphereShape( b, &shapeDef, &sphere );
+	b3SphericalJointDef joint = b3DefaultSphericalJointDef();
+	joint.base.bodyIdA = a;
+	joint.base.bodyIdB = b;
+	joint.base.localFrameA.p.x = 2.0f;
+	b3JointId link = b3CreateSphericalJoint( world, &joint );
+
+	b3Body_RequestSleep( a );
+	ENSURE( b3Body_IsAwake( a ) && b3Body_IsAwake( b ) );
+	ENSURE( b3Length( b3Body_GetLinearVelocity( a ) ) == 0.0f );
+	ENSURE( b3Length( b3Body_GetAngularVelocity( a ) ) == 0.0f );
+	ENSURE( b3Body_GetLinearVelocity( b ).x == 3.0f );
+	ENSURE( b3Body_GetAngularVelocity( b ).y == 1.0f );
+
+	// A later load supersedes the request even if the body was already awake.
+	b3Body_ApplyLinearImpulseToCenter( a, (b3Vec3){ 1, 0, 0 }, true );
+	b3Body_RequestSleep( b );
+	ENSURE( b3Body_GetLinearVelocity( a ).x > 0.0f );
+	b3Body_RequestSleep( a );
+	ENSURE( !b3Body_IsAwake( a ) && !b3Body_IsAwake( b ) );
+
+	// A wake or a step must not leave a request for a subsequent batch.
+	b3Body_SetAwake( a, true );
+	b3Body_RequestSleep( b );
+	ENSURE( b3Body_IsAwake( a ) );
+	b3World_Step( world, 1.0f / 60.0f, 4 );
+	b3Body_RequestSleep( a );
+	ENSURE( b3Body_IsAwake( b ) );
+
+	// Kinematic supports need no explicit request, but must not lose a drive.
+	b3Body_SetType( b, b3_kinematicBody );
+	b3Body_EnableSleep( b, true );
+	b3Body_SetLinearVelocity( b, (b3Vec3){ 3, 0, 0 } );
+	b3Body_RequestSleep( a );
+	ENSURE( b3Body_GetLinearVelocity( b ).x == 3.0f );
+	b3Body_SetLinearVelocity( b, b3Vec3_zero );
+	b3Body_SetAngularVelocity( b, (b3Vec3){ 0, 1, 0 } );
+	b3Body_RequestSleep( a );
+	ENSURE( b3Body_GetAngularVelocity( b ).y == 1.0f );
+	b3Body_SetAngularVelocity( b, b3Vec3_zero );
+	b3Body_RequestSleep( a );
+	ENSURE( !b3Body_IsAwake( a ) && !b3Body_IsAwake( b ) );
+	b3Body_SetAwake( b, true );
+	b3DestroyJoint( link, false );
+	b3Body_RequestSleep( a );
+	ENSURE( !b3Body_IsAwake( a ) && b3Body_IsAwake( b ) );
+	b3DestroyWorld( world );
+	return 0;
+}
+
 int BodyTest( void )
 {
+	RUN_SUBTEST( IndividualSleepRequests );
 	RUN_SUBTEST( ChangeJointedBodyType );
 	RUN_SUBTEST( StaticOnlyShapesKeepBodyType );
 	RUN_SUBTEST( StaleMoveIndexSleep );

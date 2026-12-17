@@ -222,6 +222,7 @@ void b3TrySleepIsland( b3World* world, int islandId )
 			B3_ASSERT( body->setIndex == b3_awakeSet );
 			B3_ASSERT( body->islandId == islandId );
 			B3_ASSERT( body->islandIndex == i );
+			body->flags &= ~b3_sleepRequested;
 
 			// Update the body move event to indicate this body fell asleep
 			// It could happen the body is forced asleep before it ever moves.
