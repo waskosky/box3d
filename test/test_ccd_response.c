@@ -203,9 +203,53 @@ static int sensor_case( int workers, int count, int trueIndex, bool allTrue, boo
 	return failed;
 }
 
+// A sweep can clip the pose after velocity integration. A balanced load
+// must stay balanced and the next contact must see the clipped orientation.
+static int clipped_state_case( bool bullet )
+{
+	b3WorldDef wd = b3DefaultWorldDef();
+	wd.gravity = (b3Vec3){ 0, -10, 0 };
+	wd.workerCount = 4;
+	b3WorldId world = b3CreateWorld( &wd );
+	b3BodyDef bd = b3DefaultBodyDef();
+	b3BodyId wall = b3CreateBody( world, &bd );
+	b3ShapeDef sd = b3DefaultShapeDef();
+	b3BoxHull slab = b3MakeBoxHull( 0.0125f, 10, 10 );
+	b3CreateHullShape( wall, &sd, &slab.base );
+
+	bd.type = b3_dynamicBody;
+	bd.position = (b3Pos){ -0.5f, 0, 0 };
+	bd.isBullet = bullet;
+	bd.linearVelocity = (b3Vec3){ 30, 0, 0 };
+	bd.angularVelocity = (b3Vec3){ 0, 0, 36 };
+	b3BodyId body = b3CreateBody( world, &bd );
+	b3BoxHull box = b3MakeBoxHull( 0.4f, 0.1f, 0.1f );
+	b3CreateHullShape( body, &sd, &box.base );
+	b3Body_ApplyForceToCenter( body, (b3Vec3){ 0, 10 * b3Body_GetMass( body ), 0 }, true );
+	b3World_Step( world, 1.0f / 60.0f, 4 );
+
+	// The angular impulse API rotates through local space, independently
+	// of the cached inverse inertia used for off-center impulses.
+	float x = (float)b3Body_GetPosition( body ).x;
+	float vy = b3Body_GetLinearVelocity( body ).y;
+	b3Vec3 w = b3Body_GetAngularVelocity( body );
+	b3Vec3 impulse = { 0.001f, 0, 0 };
+	b3Vec3 expected = b3MulMV( b3Body_GetWorldInverseRotationalInertia( body ), impulse );
+	b3Body_ApplyAngularImpulse( body, impulse, true );
+	float error = b3Length( b3Sub( b3Sub( b3Body_GetAngularVelocity( body ), w ), expected ) );
+	int failed = !( -0.49f < x && x < -0.40f && fabsf( vy ) < 1e-5f && error < 1e-4f );
+	if ( failed )
+		printf( "FAIL clipped state bullet=%d x=%g vy=%g inertia error=%g\n", bullet, (double)x, (double)vy, (double)error );
+	b3DestroyWorld( world );
+	return failed;
+}
+
 int CCDResponseTest( void )
 {
 	int failures = 0, cases = 0;
+	failures += clipped_state_case( false );
+	failures += clipped_state_case( true );
+	cases += 2;
 	const float radii[] = { 0.01f, 0.05f, 0.1f };
 	const float speeds[] = { 100, 300, 600 };
 	const int substeps[] = { 1, 4, 8 };

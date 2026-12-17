@@ -195,7 +195,7 @@ static void b3IntegratePositionsTask( b3SolverBlock block, b3StepContext* contex
 		{
 			float ratio = maxLinearSpeed / b3Length( v );
 			v = b3MulSV( ratio, v );
-			state->flags |= b3_isSpeedCapped;
+			state->flags |= b3_isSpeedCapped | b3_linearSpeedCapped;
 		}
 
 		// Clamp to max angular speed
@@ -471,6 +471,44 @@ static bool b3IsShapeFast( const b3Shape* shape, b3Vec3 centroid1, b3Vec3 centro
 	return maxMotion > safetyFactor * minExtent;
 }
 
+static inline void b3FinishBodyStep( b3BodySim* sim )
+{
+	sim->force = b3Vec3_zero;
+	sim->torque = b3Vec3_zero;
+	b3Matrix3 rotation = b3MakeMatrixFromQuat( sim->transform.q );
+	sim->invInertiaWorld = b3MulMM( b3MulMM( rotation, sim->invInertiaLocal ), b3Transpose( rotation ) );
+}
+
+static void b3CorrectClippedVelocity( b3World* world, const b3Body* body, const b3BodySim* sim, b3BodyState* state, float timeLoss )
+{
+	// A capped velocity no longer contains the full load. Subtracting it
+	// could reverse the body or send it back above the speed limit.
+	if ( ( body->flags & b3_linearSpeedCapped ) != 0 )
+	{
+		return;
+	}
+
+	// Remove only the unapplied fraction of the combined linear load.
+	// Rewinding gravity alone turns balanced forces into an impulse.
+	b3Vec3 dv = b3Blend2( -timeLoss * sim->invMass, sim->force, -timeLoss * sim->gravityScale, world->gravity );
+	for ( int key = body->headJointKey; key != B3_NULL_INDEX; )
+	{
+		b3Joint* joint = b3Array_Get( world->joints, key >> 1 );
+		key = joint->edges[key & 1].nextKey;
+		if ( joint->type == b3_motionLockJoint && joint->setIndex == b3_awakeSet )
+		{
+			// A correction after the solve must not undo a motion lock.
+			const b3MotionLockJoint* lock = &b3GetJointSim( world, joint )->motionLockJoint;
+			b3Vec3 local = b3InvRotateVector( lock->frameA.q, dv );
+			local.x = lock->lockLinear[0] ? 0.0f : local.x;
+			local.y = lock->lockLinear[1] ? 0.0f : local.y;
+			local.z = lock->lockLinear[2] ? 0.0f : local.z;
+			dv = b3RotateVector( lock->frameA.q, local );
+		}
+	}
+	state->linearVelocity = b3Add( state->linearVelocity, dv );
+}
+
 // Continuous collision of dynamic versus static
 static void b3SolveContinuous( b3World* world, int bodySimIndex, b3TaskContext* taskContext, float dt )
 {
@@ -578,12 +616,8 @@ static void b3SolveContinuous( b3World* world, int bodySimIndex, b3TaskContext* 
 		fastBodySim->center0 = center;
 		fastBodySim->flags |= b3_hadTimeOfImpact;
 
-		// Timeloss means there is a lost gravity contribution. Other forces and torques are ignored for now.
-		b3BodyState* fastBodyState = b3Array_Get( awakeSet->bodyStates, bodySimIndex );
-		b3Vec3 v = fastBodyState->linearVelocity;
-		float timeLoss = ( 1.0f - context.fraction ) * dt;
-		b3Vec3 dv = b3MulSV( -timeLoss * fastBodySim->gravityScale, world->gravity );
-		fastBodyState->linearVelocity = b3Add( v, dv );
+		b3BodyState* state = b3Array_Get( awakeSet->bodyStates, bodySimIndex );
+		b3CorrectClippedVelocity( world, fastBody, fastBodySim, state, ( 1.0f - context.fraction ) * dt );
 
 		// The move event was written before CCD, so correct it with the impact pose
 		b3BodyMoveEvent* event = b3Array_Get( world->bodyMoveEvents, bodySimIndex );
@@ -756,10 +790,6 @@ static void b3FinalizeBodiesTask( int startIndex, int endIndex, int workerIndex,
 		moveEvents[simIndex].bodyId = (b3BodyId){ sim->bodyId + 1, worldId, body->generation };
 		moveEvents[simIndex].fellAsleep = false;
 
-		// reset applied force and torque
-		sim->force = b3Vec3_zero;
-		sim->torque = b3Vec3_zero;
-
 		// If you hit this then it means you deferred mass computation but never called b3Body_ApplyMassFromShapes
 		// or b3Body_SetMassData.
 		B3_ASSERT( ( body->flags & b3_dirtyMass ) == 0 );
@@ -770,7 +800,7 @@ static void b3FinalizeBodiesTask( int startIndex, int endIndex, int workerIndex,
 		sim->flags &= ~( b3_isFast | b3_bodyTransientFlags );
 
 		// The body state flag knows about speed capping (used for debug draw).
-		body->flags |= ( state->flags & b3_isSpeedCapped );
+		body->flags |= ( state->flags & ( b3_isSpeedCapped | b3_linearSpeedCapped ) );
 		state->flags &= ~b3_bodyTransientFlags;
 
 		if ( enableSleep == false || ( body->flags & b3_enableSleep ) == 0 || sleepVelocity > body->sleepThreshold )
@@ -812,9 +842,11 @@ static void b3FinalizeBodiesTask( int startIndex, int endIndex, int workerIndex,
 			body->sleepTime += timeStep;
 		}
 
-		// Update world space inverse inertia tensor.
-		b3Matrix3 rotationMatrix = b3MakeMatrixFromQuat( sim->transform.q );
-		sim->invInertiaWorld = b3MulMM( b3MulMM( rotationMatrix, sim->invInertiaLocal ), b3Transpose( rotationMatrix ) );
+		// Fast bullets get their final orientation in the later sweep task.
+		if ( ( sim->flags & ( b3_isFast | b3_isBullet ) ) != ( b3_isFast | b3_isBullet ) )
+		{
+			b3FinishBodyStep( sim );
+		}
 
 		// Any single body in an island can keep it awake
 		b3Island* island = b3Array_Get( world->islands, body->islandId );
@@ -1432,6 +1464,7 @@ static void b3BulletBodyTask( int startIndex, int endIndex, int workerIndex, voi
 	{
 		int simIndex = stepContext->bulletBodies[i];
 		b3SolveContinuous( stepContext->world, simIndex, taskContext, stepContext->dt );
+		b3FinishBodyStep( stepContext->sims + simIndex );
 	}
 
 	b3TracyCZoneEnd( bullet_body_task );
