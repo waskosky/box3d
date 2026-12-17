@@ -1463,31 +1463,12 @@ bool b3BeginSolve( b3World* world, b3StepContext* stepContext )
 		b3AtomicStoreInt( &stepContext->bulletBodyCount, 0 );
 		stepContext->bulletBodies = b3StackAlloc( &world->stack, awakeBodyCount * sizeof( int ), "bullet bodies" );
 
-		// A hit needs the other body's velocity too, even if only one shape opted in.
-		// The step context starts zeroed. Avoid both the buffer and the copy when idle.
-		if ( world->hitEventShapeCount != 0 )
-		{
-			stepContext->hitVelocities =
-				b3StackAlloc( &world->stack, awakeBodyCount * sizeof( b3BodyVelocity ), "hit velocities" );
-			stepContext->saveHitVelocities = true;
-		}
-
 		b3ConstraintGraph* graph = &world->constraintGraph;
 		b3GraphColor* colors = graph->colors;
 
 		stepContext->sims = awakeSet->bodySims.data;
 		stepContext->staticSims = b3GetSolverSet( world, b3_staticSet )->bodySims.data;
 		stepContext->states = awakeSet->bodyStates.data;
-
-		// count contacts, joints, and colors
-		int activeColorCount = 0;
-		for ( int i = 0; i < B3_GRAPH_COLOR_COUNT - 1; ++i )
-		{
-			int perColorContactCount = colors[i].convexContacts.count + colors[i].contacts.count;
-			int perColorJointCount = colors[i].jointSims.count;
-			int occupancyCount = perColorContactCount + perColorJointCount;
-			activeColorCount += occupancyCount > 0 ? 1 : 0;
-		}
 
 		// prepare for move events
 		b3Array_Resize( world->bodyMoveEvents, awakeBodyCount );
@@ -1559,7 +1540,19 @@ bool b3BeginSolve( b3World* world, b3StepContext* stepContext )
 
 			c += 1;
 		}
-		activeColorCount = c;
+		int activeColorCount = c;
+
+		// A hit needs both velocities even when only one shape opted in.
+		// Reuse the constraint counts: isolated bodies and joints cannot produce hits.
+		b3GraphColor* overflow = colors + B3_OVERFLOW_INDEX;
+		int overflowCount = overflow->contacts.count;
+		bool haveContacts = wideContactCount != 0 || meshContactCount != 0 || overflowCount != 0;
+		if ( world->hitEventShapeCount != 0 && haveContacts )
+		{
+			stepContext->hitVelocities =
+				b3StackAlloc( &world->stack, awakeBodyCount * sizeof( b3BodyVelocity ), "hit velocities" );
+			stepContext->saveHitVelocities = true;
+		}
 
 		// Prepare and store run as one flat parallel-for over the entire wide constraint range,
 		// partitioned into uniformly sized blocks. Color info is consulted inside the task via
@@ -1654,8 +1647,6 @@ bool b3BeginSolve( b3World* world, b3StepContext* stepContext )
 			b3StackAlloc( &world->stack, meshGroupCount * wideMeshConstraintByteCount + meshSlotCount * wideMeshManifoldByteCount,
 						  "wide mesh constraints" );
 
-		b3GraphColor* overflow = colors + B3_OVERFLOW_INDEX;
-		int overflowCount = overflow->contacts.count;
 		int overflowManifoldCount = 0;
 		for ( int i = 0; i < overflowCount; ++i )
 		{
@@ -1870,7 +1861,10 @@ bool b3BeginSolve( b3World* world, b3StepContext* stepContext )
 		{
 			b3TaskContext* taskContext = b3Array_Get( world->taskContexts, i );
 			b3SetBitCountAndClear( &taskContext->jointStateBitSet, jointIdCapacity );
-			b3SetBitCountAndClear( &taskContext->hitEventBitSet, contactIdCapacity );
+			if ( haveContacts )
+			{
+				b3SetBitCountAndClear( &taskContext->hitEventBitSet, contactIdCapacity );
+			}
 			taskContext->hasHitEvents = false;
 		}
 
@@ -2071,8 +2065,7 @@ void b3BeginBullets( b3World* world, b3StepContext* stepContext )
 					b3ContactHitEvent event = { 0 };
 					event.approachSpeed = threshold;
 
-					bool found = false;
-					int triangleIndex = 0;
+					const b3ManifoldPoint* bestPoint = NULL;
 					int manifoldCount = contact->manifoldCount;
 					b3Manifold* manifolds = contact->manifolds;
 					for ( int i = 0; i < manifoldCount; ++i )
@@ -2090,13 +2083,12 @@ void b3BeginBullets( b3World* world, b3StepContext* stepContext )
 								event.approachSpeed = approachSpeed;
 								event.point = b3OffsetPos( midCenter, b3Lerp( mp->anchorA, mp->anchorB, 0.5f ) );
 								event.normal = manifold->normal;
-								triangleIndex = mp->triangleIndex;
-								found = true;
+								bestPoint = mp;
 							}
 						}
 					}
 
-					if ( found == true )
+					if ( bestPoint != NULL )
 					{
 						event.shapeIdA = (b3ShapeId){ shapeA->id + 1, worldId, shapeA->generation };
 						event.shapeIdB = (b3ShapeId){ shapeB->id + 1, worldId, shapeB->generation };
@@ -2110,15 +2102,18 @@ void b3BeginBullets( b3World* world, b3StepContext* stepContext )
 
 						// shapeB is never a compound today (asserted in b3CreateContact), so the
 						// childIndex argument is irrelevant for it. shapeA carries the compound.
-						event.userMaterialIdA = b3GetShapeUserMaterialId( shapeA, contact->childIndex, triangleIndex );
-						event.userMaterialIdB = b3GetShapeUserMaterialId( shapeB, 0, triangleIndex );
+						event.userMaterialIdA = b3GetShapeUserMaterialId( shapeA, contact->childIndex, bestPoint->triangleIndex );
+						event.userMaterialIdB = b3GetShapeUserMaterialId( shapeB, 0, bestPoint->triangleIndex );
 
+						// Use the same pre-solve offsets as the normal velocity calculation.
+						// The reported world point and centers have already moved.
 						if ( bodyA->setIndex == b3_awakeSet )
 						{
 							B3_ASSERT( 0 <= bodyA->localIndex && bodyA->localIndex < stepContext->awakeBodyCount );
 							b3BodyVelocity vA = stepContext->hitVelocities[bodyA->localIndex];
 							event.linearVelocityA = vA.linearVelocity;
 							event.angularVelocityA = vA.angularVelocity;
+							event.pointVelocityA = b3Add( vA.linearVelocity, b3Cross( vA.angularVelocity, bestPoint->anchorA ) );
 						}
 
 						if ( bodyB->setIndex == b3_awakeSet )
@@ -2127,6 +2122,7 @@ void b3BeginBullets( b3World* world, b3StepContext* stepContext )
 							b3BodyVelocity vB = stepContext->hitVelocities[bodyB->localIndex];
 							event.linearVelocityB = vB.linearVelocity;
 							event.angularVelocityB = vB.angularVelocity;
+							event.pointVelocityB = b3Add( vB.linearVelocity, b3Cross( vB.angularVelocity, bestPoint->anchorB ) );
 						}
 
 						b3Array_Push( world->contactHitEvents, event );

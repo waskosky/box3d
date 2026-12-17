@@ -1446,6 +1446,11 @@ typedef struct b3ContactHitEvent
 	/// User material on shape B
 	uint64_t userMaterialIdB;
 
+	/// Incoming velocities at the two contact anchors used for approachSpeed.
+	/// These include spin and are zero for a static body.
+	b3Vec3 pointVelocityA;
+	b3Vec3 pointVelocityB;
+
 } b3ContactHitEvent;
 
 /// Contact events are buffered in the world and are available

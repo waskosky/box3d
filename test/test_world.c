@@ -521,7 +521,7 @@ static int TestHitEvents( void )
 	bodyDef.type = b3_dynamicBody;
 	bodyDef.gravityScale = 0.0f;
 	bodyDef.position = (b3Pos){ 0.0f, 2.0f, 0.0f };
-	bodyDef.linearVelocity = (b3Vec3){ 0.0f, -30.0f, 0.0f };
+	bodyDef.linearVelocity = (b3Vec3){ 20.0f, -30.0f, 0.0f };
 	bodyDef.angularVelocity = (b3Vec3){ 0.0f, 0.0f, 5.0f };
 	b3BodyId sphereBodyId = b3CreateBody( worldId, &bodyDef );
 	b3ShapeDef shapeDef = b3DefaultShapeDef();
@@ -556,6 +556,10 @@ static int TestHitEvents( void )
 			sphereLinearVelocity = sphereIsA ? hit.linearVelocityA : hit.linearVelocityB;
 			sphereAngularVelocity = sphereIsA ? hit.angularVelocityA : hit.angularVelocityB;
 			groundLinearVelocity = sphereIsA ? hit.linearVelocityB : hit.linearVelocityA;
+			b3Vec3 relative = b3Sub( hit.pointVelocityA, hit.pointVelocityB );
+			ENSURE_SMALL( b3Dot( relative, hit.normal ) - hit.approachSpeed, 0.01f );
+			b3Vec3 incoming = sphereIsA ? hit.pointVelocityA : hit.pointVelocityB;
+			ENSURE_SMALL( incoming.x - 22.5f, 0.1f );
 		}
 
 		hitCount += events.hitCount;
@@ -565,7 +569,7 @@ static int TestHitEvents( void )
 
 	ENSURE( hitCount >= 1 );
 	ENSURE( capturedSpeed > 1.0f );
-	// Head-on vertical impact: normal lies along Y
+	// Even with tangential speed and spin the normal lies along Y
 	ENSURE_SMALL( capturedNormal.x, 0.01f );
 	ENSURE_SMALL( capturedNormal.z, 0.01f );
 	// One side of the contact carries the sphere's user material
