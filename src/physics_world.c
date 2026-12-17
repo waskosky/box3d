@@ -519,6 +519,7 @@ void b3DestroyWorld( b3WorldId worldId )
 	b3Array_Destroy( world->shapes );
 	b3Array_Destroy( world->fatAABBs );
 	b3Array_Destroy( world->contacts );
+	b3Array_Destroy( world->editContacts );
 	b3Array_Destroy( world->joints );
 
 	for ( int i = 0; i < world->islands.count; ++i )
@@ -1365,6 +1366,10 @@ static b3TaskBatch b3StartStep( b3World* world, b3WorldId worldId, float timeSte
 	b3Array_Clear( world->contactBeginEvents );
 	b3Array_Clear( world->contactHitEvents );
 	b3Array_Clear( world->jointEvents );
+
+	// Only the broad phase creates contacts or recycles contact IDs.
+	world->editBodyId = B3_NULL_INDEX;
+	b3Array_Clear( world->editContacts );
 
 	world->profile = (b3Profile){ 0 };
 
@@ -2853,7 +2858,7 @@ static uint64_t b3GetWorldByteCount( b3World* world, bool log )
 	int bodyArrayBytes = b3Array_ByteCount( world->bodies );
 	int solverSetArrayBytes = b3Array_ByteCount( world->sleepingSets );
 	int jointArrayBytes = b3Array_ByteCount( world->joints );
-	int contactArrayBytes = b3Array_ByteCount( world->contacts );
+	int contactArrayBytes = b3Array_ByteCount( world->contacts ) + b3Array_ByteCount( world->editContacts );
 	int islandArrayBytes = b3Array_ByteCount( world->islands );
 	int shapeArrayBytes = b3Array_ByteCount( world->shapes );
 	int sensorArrayBytes = b3Array_ByteCount( world->sensors );

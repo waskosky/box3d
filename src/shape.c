@@ -9,6 +9,7 @@
 #include "physics_world.h"
 #include "recording.h"
 #include "sensor.h"
+#include "table.h"
 
 // needed for dll export
 #include "aabb.h"
@@ -479,6 +480,76 @@ b3ShapeId b3CreateBakedCompoundShape( b3BodyId bodyId, b3ShapeDef* def, const b3
 	return shapeId;
 }
 
+static void b3DestroyShapeContacts( b3World* world, b3Body* body, int shapeId, bool wakeBodies )
+{
+	// Keep single edits and small bodies allocation-free. Only index a second edit on a busy body.
+	bool sameBody = world->editBodyId == body->id;
+	if ( !sameBody )
+	{
+		world->editBodyId = body->id;
+		b3Array_Clear( world->editContacts );
+	}
+
+	if ( !sameBody || body->contactCount < 64 || body->shapeCount <= 1 )
+	{
+		int contactKey = body->headContactKey;
+		while ( contactKey != B3_NULL_INDEX )
+		{
+			int contactId = contactKey >> 1;
+			int edgeIndex = contactKey & 1;
+
+			b3Contact* contact = b3Array_Get( world->contacts, contactId );
+			contactKey = contact->edges[edgeIndex].nextKey;
+
+			if ( contact->shapeIdA == shapeId || contact->shapeIdB == shapeId )
+			{
+				b3DestroyContact( world, contact, wakeBodies );
+			}
+		}
+		return;
+	}
+
+	// Until the next broad-phase pass contacts can disappear, but their slots cannot be reused.
+	// Insert in reverse so even colliding buckets preserve the body's contact/event order.
+	if ( world->editContacts.count == 0 )
+	{
+		int count = body->contactCount;
+		b3Array_Resize( world->editContacts, count );
+		b3EditContact* entries = world->editContacts.data;
+		int index = count;
+		for ( int key = body->headContactKey; key != B3_NULL_INDEX; )
+		{
+			--index;
+			entries[index].key = key;
+			entries[index].head = B3_NULL_INDEX;
+			key = b3Array_Get( world->contacts, key >> 1 )->edges[key & 1].nextKey;
+		}
+		B3_ASSERT( index == 0 );
+
+		for ( int i = 0; i < count; ++i )
+		{
+			int key = entries[i].key;
+			const b3Contact* contact = b3Array_Get( world->contacts, key >> 1 );
+			int id = ( key & 1 ) == 0 ? contact->shapeIdA : contact->shapeIdB;
+			int bucket = (int)( b3KeyHash( (uint64_t)id ) % (uint32_t)count );
+			entries[i].next = entries[bucket].head;
+			entries[bucket].head = i;
+		}
+	}
+
+	const b3EditContact* entries = world->editContacts.data;
+	int bucket = (int)( b3KeyHash( (uint64_t)shapeId ) % (uint32_t)world->editContacts.count );
+	for ( int i = entries[bucket].head; i != B3_NULL_INDEX; i = entries[i].next )
+	{
+		int key = entries[i].key;
+		b3Contact* contact = b3Array_Get( world->contacts, key >> 1 );
+		if ( contact->contactId != B3_NULL_INDEX && ( ( key & 1 ) == 0 ? contact->shapeIdA : contact->shapeIdB ) == shapeId )
+		{
+			b3DestroyContact( world, contact, wakeBodies );
+		}
+	}
+}
+
 // Destroy a shape on a body. This doesn't need to be called when destroying a body.
 static void b3DestroyShapeInternal( b3World* world, b3Shape* shape, b3Body* body, bool wakeBodies )
 {
@@ -514,20 +585,7 @@ static void b3DestroyShapeInternal( b3World* world, b3Shape* shape, b3Body* body
 	b3DestroyShapeProxy( shape, &world->broadPhase );
 
 	// Destroy any contacts associated with the shape.
-	int contactKey = body->headContactKey;
-	while ( contactKey != B3_NULL_INDEX )
-	{
-		int contactId = contactKey >> 1;
-		int edgeIndex = contactKey & 1;
-
-		b3Contact* contact = b3Array_Get( world->contacts, contactId );
-		contactKey = contact->edges[edgeIndex].nextKey;
-
-		if ( contact->shapeIdA == shapeId || contact->shapeIdB == shapeId )
-		{
-			b3DestroyContact( world, contact, wakeBodies );
-		}
-	}
+	b3DestroyShapeContacts( world, body, shapeId, wakeBodies );
 
 	if ( shape->sensorIndex != B3_NULL_INDEX )
 	{
@@ -1434,20 +1492,7 @@ static void b3ResetProxy( b3World* world, b3Shape* shape, bool wakeBodies, bool 
 	int shapeId = shape->id;
 
 	// destroy all contacts associated with this shape
-	int contactKey = body->headContactKey;
-	while ( contactKey != B3_NULL_INDEX )
-	{
-		int contactId = contactKey >> 1;
-		int edgeIndex = contactKey & 1;
-
-		b3Contact* contact = b3Array_Get( world->contacts, contactId );
-		contactKey = contact->edges[edgeIndex].nextKey;
-
-		if ( contact->shapeIdA == shapeId || contact->shapeIdB == shapeId )
-		{
-			b3DestroyContact( world, contact, wakeBodies );
-		}
-	}
+	b3DestroyShapeContacts( world, body, shapeId, wakeBodies );
 
 	b3WorldTransform transform = b3GetBodyTransformQuick( world, body );
 	if ( shape->proxyKey != B3_NULL_INDEX )

@@ -1397,6 +1397,55 @@ static int TestEnlargedProxyDestroyed( void )
 	return 0;
 }
 
+static int TestPartialShapeEdits( void )
+{
+	b3WorldDef worldDef = b3DefaultWorldDef();
+	worldDef.gravity = b3Vec3_zero;
+	b3WorldId worldId = b3CreateWorld( &worldDef );
+	b3BodyDef bodyDef = b3DefaultBodyDef();
+	b3BodyId base = b3CreateBody( worldId, &bodyDef );
+	b3ShapeDef def = b3DefaultShapeDef();
+	enum { count = 128 };
+	b3ShapeId pads[count];
+	b3BodyId balls[count];
+	bodyDef.type = b3_dynamicBody;
+	for ( int i = 0; i < count; ++i )
+	{
+		b3Sphere pad = { { 2.0f * i, 0.0f, 0.0f }, 0.5f };
+		pads[i] = b3CreateSphereShape( base, &def, &pad );
+		bodyDef.position = (b3Pos){ pad.center.x, 0.99f, 0.0f };
+		balls[i] = b3CreateBody( worldId, &bodyDef );
+		b3Sphere ball = { b3Vec3_zero, 0.5f };
+		b3CreateSphereShape( balls[i], &def, &ball );
+	}
+	b3World_Step( worldId, 1.0f / 60.0f, 4 );
+	ENSURE( b3Body_GetContactCapacity( base ) == count );
+
+	for ( int i = 0; i < count; i += 4 )
+	{
+		b3Sphere pad = { { 2.0f * i, 0.0f, 0.0f }, 0.51f };
+		b3Shape_SetSphere( pads[i], &pad );
+	}
+	for ( int i = 0; i < count; ++i )
+	{
+		ENSURE( b3Body_GetContactCapacity( balls[i] ) == ( i % 4 != 0 ) );
+	}
+	// A different operation can remove an indexed pair before the pad itself is removed.
+	b3DestroyBody( balls[1] );
+	b3DestroyShape( pads[1], false );
+	ENSURE( b3Body_GetContactCapacity( base ) == count - count / 4 - 1 );
+	b3World_Step( worldId, 1.0f / 60.0f, 4 );
+	ENSURE( b3Body_GetContactCapacity( base ) == count - 1 );
+	for ( int i = 0; i < count; i += 4 )
+	{
+		b3DestroyShape( pads[i], false );
+		ENSURE( b3Body_GetContactCapacity( balls[i] ) == 0 );
+	}
+	ENSURE( b3Body_GetContactCapacity( base ) == count - count / 4 - 1 );
+	b3DestroyWorld( worldId );
+	return 0;
+}
+
 // b3DestroyBody tears shapes down inline instead of going through the shape destroy path, so it
 // needs its own compound census decrement. A leaked count pins the broad-phase on the slow
 // per-candidate compound path for the life of the world and rides along into snapshots.
@@ -2331,6 +2380,7 @@ int WorldTest( void )
 	RUN_SUBTEST( TestSetWorkerCount );
 	RUN_SUBTEST( TestHullDatabase );
 	RUN_SUBTEST( TestEnlargedProxyDestroyed );
+	RUN_SUBTEST( TestPartialShapeEdits );
 	RUN_SUBTEST( TestCompoundShapeCount );
 	RUN_SUBTEST( BodySimLocatorTest );
 	RUN_SUBTEST( TestOverlapStaticDuringStep );

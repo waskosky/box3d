@@ -122,6 +122,15 @@ typedef struct b3TaskContext
 
 b3DeclareArray( b3TaskContext );
 
+// Scratch for repeated fixture edits on one body between broad-phase passes.
+// Each slot is both a hash bucket and an entry in a bucket's linked list.
+typedef struct b3EditContact
+{
+	int head, next, key;
+} b3EditContact;
+
+b3DeclareArray( b3EditContact );
+
 // The world struct manages all physics entities, dynamic simulation,  and asynchronous queries.
 // The world also contains efficient memory management facilities.
 typedef struct b3World
@@ -167,6 +176,8 @@ typedef struct b3World
 	// This is a sparse array that maps contact ids to the contact data stored in the constraint graph
 	// or in the solver sets.
 	b3Array( b3Contact ) contacts;
+	b3Array( b3EditContact ) editContacts;
+	int editBodyId;
 
 	// Used to create stable ids for islands
 	b3IdPool islandIdPool;
