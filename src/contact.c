@@ -210,6 +210,30 @@ void b3PrepareRecycledContact( b3Contact* contact, const b3BodySim* awakeSims, c
 	contact->flags &= ~b3_simRecycled;
 }
 
+// For an admitted solid pair in contact order (B is convex). Neither endpoint
+// is awake, so the normal narrow phase cannot discover a new overlap. Test
+// geometry, not just the fat proxy bounds, before waking a whole island.
+bool b3WakeDormantOverlap( b3World* world, const b3Shape* shapeA, const b3Shape* shapeB )
+{
+	if ( !b3AABB_Overlaps( shapeA->aabb, shapeB->aabb ) )
+	{
+		return false;
+	}
+
+	b3Body* bodyA = b3Array_Get( world->bodies, shapeA->bodyId );
+	b3Body* bodyB = b3Array_Get( world->bodies, shapeB->bodyId );
+	b3WorldTransform xfA = b3GetBodyTransformQuick( world, bodyA );
+	b3WorldTransform xfB = b3GetBodyTransformQuick( world, bodyB );
+	b3ShapeProxy proxy = b3MakeShapeProxy( shapeB );
+	if ( !b3OverlapShape( shapeA, b3InvMulWorldTransforms( xfB, xfA ), &proxy ) )
+	{
+		return false;
+	}
+
+	// One awake endpoint is enough. Linking the touching contact wakes its peer.
+	return b3WakeBody( world, bodyA->type == b3_dynamicBody ? bodyA : bodyB );
+}
+
 void b3CreateContact( b3World* world, b3Shape* shapeA, b3Shape* shapeB, int childIndex )
 {
 	b3ShapeType typeA = shapeA->type;
@@ -238,17 +262,13 @@ void b3CreateContact( b3World* world, b3Shape* shapeA, b3Shape* shapeB, int chil
 	B3_ASSERT( bodyA->setIndex != b3_staticSet || bodyB->setIndex != b3_staticSet );
 
 	int setIndex;
-	if ( bodyA->setIndex == b3_awakeSet || bodyB->setIndex == b3_awakeSet )
+	if ( bodyA->setIndex == b3_awakeSet || bodyB->setIndex == b3_awakeSet || b3WakeDormantOverlap( world, shapeA, shapeB ) )
 	{
 		setIndex = b3_awakeSet;
 	}
 	else
 	{
-		// sleeping and non-touching contacts live in the disabled set
-		// later if this set is found to be touching then the sleeping
-		// islands will be linked and the contact moved to the merged island
-
-		// This is possible if a shape moves slightly then falls asleep
+		// Dormant proximity pairs stay out of the per-step contact loop.
 		setIndex = b3_disabledSet;
 	}
 

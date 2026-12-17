@@ -1203,6 +1203,25 @@ void b3Body_SetTransform( b3BodyId bodyId, b3Pos position, b3Quat rotation )
 
 		shapeId = shape->nextShapeId;
 	}
+
+	// A pose edit can turn an existing proximity pair into a collision
+	// without creating a new broad-phase pair, even inside the same fat box.
+	if ( body->setIndex != b3_awakeSet && body->headContactKey != B3_NULL_INDEX &&
+		 b3GetFixedSolverSet( world, b3_disabledSet )->contactIndices.count != 0 )
+	{
+		world->locked = true;
+		for ( int key = body->headContactKey; key != B3_NULL_INDEX; )
+		{
+			const b3Contact* contact = b3Array_Get( world->contacts, key >> 1 );
+			key = contact->edges[key & 1].nextKey;
+			if ( contact->setIndex == b3_disabledSet )
+			{
+				b3WakeDormantOverlap( world, b3Array_Get( world->shapes, contact->shapeIdA ),
+									  b3Array_Get( world->shapes, contact->shapeIdB ) );
+			}
+		}
+		world->locked = false;
+	}
 }
 
 b3Vec3 b3Body_GetLinearVelocity( b3BodyId bodyId )

@@ -192,6 +192,7 @@ void b3PrepareRecycledContact( b3Contact* contact, const b3BodySim* awakeSims, c
 
 void b3InitializeContactRegisters( void );
 
+bool b3WakeDormantOverlap( b3World* world, const b3Shape* shapeA, const b3Shape* shapeB );
 void b3CreateContact( b3World* world, b3Shape* shapeA, b3Shape* shapeB, int childIndex );
 void b3DestroyContact( b3World* world, b3Contact* contact, bool wakeBodies );
 

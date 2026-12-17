@@ -1690,6 +1690,61 @@ static int ShapeMaterialRecycleTest( void )
 	return 0;
 }
 
+static int DormantPairEdits( void )
+{
+	enum { shapeFilter, bodyFilter, moveInsidePair, addShape };
+	for ( int edit = shapeFilter; edit <= addShape; ++edit )
+	{
+		b3WorldDef wd = b3DefaultWorldDef();
+		wd.gravity = b3Vec3_zero;
+		b3WorldId world = b3CreateWorld( &wd );
+		b3BodyDef bd = b3DefaultBodyDef();
+		bd.type = b3_dynamicBody;
+		bd.isAwake = false;
+		b3ShapeDef sd = b3DefaultShapeDef();
+		b3Sphere sphere = { b3Vec3_zero, 0.5f };
+		b3BodyId a = b3CreateBody( world, &bd );
+		sd.filter.groupIndex = -1;
+		b3CreateSphereShape( a, &sd, &sphere );
+		bd.type = edit == bodyFilter ? b3_dynamicBody : b3_staticBody;
+		bd.position = (b3Pos){ 0.8f, edit == moveInsidePair ? 0.8f : 0.0f, 0.0f };
+		b3BodyId b = b3CreateBody( world, &bd );
+		if ( edit == moveInsidePair )
+		{
+			sd.filter.groupIndex = 0;
+		}
+		b3ShapeId shape = b3CreateSphereShape( b, &sd, &sphere );
+		b3World_Step( world, 1.0f / 60.0f, 4 );
+		ENSURE( !b3Body_IsAwake( a ) );
+		if ( edit == moveInsidePair )
+		{
+			// The boxes overlap, the spheres do not. A move can reuse this pair.
+			ENSURE( b3Body_GetContactCapacity( a ) == 1 );
+			b3Body_SetTransform( b, (b3Pos){ 0.8f, 0.5f, 0.0f }, b3Quat_identity );
+		}
+		else if ( edit == shapeFilter )
+		{
+			b3Shape_SetFilter( shape, b3DefaultFilter(), true );
+		}
+		else if ( edit == bodyFilter )
+		{
+			b3Body_SetShapeFilter( a, b3DefaultFilter() );
+		}
+		else
+		{
+			sd.filter.groupIndex = 0;
+			b3CreateSphereShape( b, &sd, &sphere );
+		}
+		b3World_Step( world, 1.0f / 60.0f, 4 );
+		b3ContactData contact;
+		ENSURE( b3Body_IsAwake( a ) && b3Body_GetContactData( a, &contact, 1 ) == 1 );
+		// Separation can be resolved entirely by the position correction.
+		ENSURE( b3Body_GetPosition( a ).x < 0.0f );
+		b3DestroyWorld( world );
+	}
+	return 0;
+}
+
 static int ShapeLiveFilterTest( void )
 {
 	b3WorldDef worldDef = b3DefaultWorldDef();
@@ -1784,6 +1839,7 @@ int ShapeTest( void )
 	RUN_SUBTEST( ShapeSetGeometryCentroidTest );
 	RUN_SUBTEST( ShapeMaterialRecycleTest );
 	RUN_SUBTEST( ShapeLiveFilterTest );
+	RUN_SUBTEST( DormantPairEdits );
 	// RUN_SUBTEST( PointInShapeTest );
 	RUN_SUBTEST( RayCastShapeTest );
 
