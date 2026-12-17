@@ -558,12 +558,16 @@ static int TestHitEvents( void )
 
 	for ( int i = 0; i < 30; ++i )
 	{
+		b3Pos start = b3Body_GetPosition( sphereBodyId );
 		b3World_Step( worldId, 1.0f / 60.0f, 4 );
 
 		b3ContactEvents events = b3World_GetContactEvents( worldId );
 		if ( events.hitCount > 0 && hitCount == 0 )
 		{
 			b3ContactHitEvent hit = events.hitEvents[0];
+			// The sphere slides sideways during the solve. Its incoming anchor
+			// is directly below its initial center, not halfway along the slide.
+			ENSURE_SMALL( hit.point.x - start.x, 0.001f );
 			capturedSpeed = hit.approachSpeed;
 			capturedNormal = hit.normal;
 			capturedMaterialA = hit.userMaterialIdA;

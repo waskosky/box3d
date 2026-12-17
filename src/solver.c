@@ -1892,10 +1892,147 @@ bool b3BeginSolve( b3World* world, b3StepContext* stepContext )
 	return true;
 }
 
+static void b3ReportHitEvents( b3World* world, b3StepContext* stepContext )
+{
+	if ( stepContext->hitVelocities != NULL )
+	{
+		b3TracyCZoneNC( hit_events, "Hit Events", b3_colorRosyBrown, true );
+		uint64_t hitTicks = b3GetTicks();
+
+		B3_ASSERT( world->contactHitEvents.count == 0 );
+
+		// Fast path: if no worker flagged any hit-event candidates while storing impulses, skip entirely.
+		bool anyHitEvents = false;
+		for ( int i = 0; i < world->workerCount; ++i )
+		{
+			if ( world->taskContexts.data[i].hasHitEvents )
+			{
+				anyHitEvents = true;
+				break;
+			}
+		}
+
+		if ( anyHitEvents )
+		{
+			// Union per-worker bits into worker 0's bit set.
+			b3BitSet* hitEventBitSet = &world->taskContexts.data[0].hitEventBitSet;
+			for ( int i = 1; i < world->workerCount; ++i )
+			{
+				if ( world->taskContexts.data[i].hasHitEvents )
+				{
+					b3InPlaceUnion( hitEventBitSet, &world->taskContexts.data[i].hitEventBitSet );
+				}
+			}
+
+			float threshold = world->hitEventThreshold;
+			b3Contact* contactArray = world->contacts.data;
+			uint16_t worldId = world->worldId;
+
+			uint32_t wordCount = hitEventBitSet->blockCount;
+			uint64_t* bits = hitEventBitSet->bits;
+			for ( uint32_t k = 0; k < wordCount; ++k )
+			{
+				uint64_t word = bits[k];
+				while ( word != 0 )
+				{
+					uint32_t ctz = b3CTZ64( word );
+					int contactId = (int)( 64 * k + ctz );
+
+					b3Contact* contact = contactArray + contactId;
+					B3_ASSERT( contact->setIndex == b3_awakeSet && contact->colorIndex != B3_NULL_INDEX );
+
+					b3Shape* shapeA = b3Array_Get( world->shapes, contact->shapeIdA );
+					b3Shape* shapeB = b3Array_Get( world->shapes, contact->shapeIdB );
+					b3Body* bodyA = b3Array_Get( world->bodies, shapeA->bodyId );
+					b3Body* bodyB = b3Array_Get( world->bodies, shapeB->bodyId );
+					b3BodySim* simA = b3GetBodySim( world, bodyA );
+					b3BodySim* simB = b3GetBodySim( world, bodyB );
+					b3Pos midCenter = b3LerpPosition( simA->center, simB->center, 0.5f );
+
+					b3ContactHitEvent event = { 0 };
+					event.approachSpeed = threshold;
+
+					const b3ManifoldPoint* bestPoint = NULL;
+					int manifoldCount = contact->manifoldCount;
+					b3Manifold* manifolds = contact->manifolds;
+					for ( int i = 0; i < manifoldCount; ++i )
+					{
+						b3Manifold* manifold = manifolds + i;
+						int pointCount = manifold->pointCount;
+						for ( int p = 0; p < pointCount; ++p )
+						{
+							b3ManifoldPoint* mp = manifold->points + p;
+							float approachSpeed = -mp->normalVelocity;
+
+							// Need to check total impulse because the point may be speculative and not colliding
+							if ( approachSpeed > event.approachSpeed && mp->totalNormalImpulse > 0.0f )
+							{
+								event.approachSpeed = approachSpeed;
+								event.point = b3OffsetPos( midCenter, b3Lerp( mp->anchorA, mp->anchorB, 0.5f ) );
+								event.normal = manifold->normal;
+								bestPoint = mp;
+							}
+						}
+					}
+
+					if ( bestPoint != NULL )
+					{
+						event.shapeIdA = (b3ShapeId){ shapeA->id + 1, worldId, shapeA->generation };
+						event.shapeIdB = (b3ShapeId){ shapeB->id + 1, worldId, shapeB->generation };
+
+						event.contactId = (b3ContactId){
+							.index1 = contact->contactId + 1,
+							.world0 = worldId,
+							.padding = 0,
+							.generation = contact->generation,
+						};
+
+						// shapeB is never a compound today (asserted in b3CreateContact), so the
+						// childIndex argument is irrelevant for it. shapeA carries the compound.
+						event.userMaterialIdA = b3GetShapeUserMaterialId( shapeA, contact->childIndex, bestPoint->triangleIndex );
+						event.userMaterialIdB = b3GetShapeUserMaterialId( shapeB, 0, bestPoint->triangleIndex );
+
+						// Use the same pre-solve offsets as the normal velocity calculation.
+						if ( bodyA->setIndex == b3_awakeSet )
+						{
+							B3_ASSERT( 0 <= bodyA->localIndex && bodyA->localIndex < stepContext->awakeBodyCount );
+							b3BodyVelocity vA = stepContext->hitVelocities[bodyA->localIndex];
+							event.linearVelocityA = vA.linearVelocity;
+							event.angularVelocityA = vA.angularVelocity;
+							event.pointVelocityA = b3Add( vA.linearVelocity, b3Cross( vA.angularVelocity, bestPoint->anchorA ) );
+						}
+
+						if ( bodyB->setIndex == b3_awakeSet )
+						{
+							B3_ASSERT( 0 <= bodyB->localIndex && bodyB->localIndex < stepContext->awakeBodyCount );
+							b3BodyVelocity vB = stepContext->hitVelocities[bodyB->localIndex];
+							event.linearVelocityB = vB.linearVelocity;
+							event.angularVelocityB = vB.angularVelocity;
+							event.pointVelocityB = b3Add( vB.linearVelocity, b3Cross( vB.angularVelocity, bestPoint->anchorB ) );
+						}
+
+						b3Array_Push( world->contactHitEvents, event );
+					}
+
+					// Clear the smallest set bit
+					word = word & ( word - 1 );
+				}
+			}
+		}
+
+		world->profile.hitEvents = b3GetMilliseconds( hitTicks );
+		b3TracyCZoneEnd( hit_events );
+	}
+}
+
 void b3BeginFinalize( b3World* world, b3StepContext* stepContext )
 {
 	world->splitIslandId = B3_NULL_INDEX;
 	world->profile.constraints = b3GetMilliseconds( stepContext->constraintTicks );
+
+	// Impulses are final, but the centers still match the incoming manifold
+	// anchors. Finalize moves them (and resets the per-step deltas).
+	b3ReportHitEvents( world, stepContext );
 
 	stepContext->transformTicks = b3GetTicks();
 
@@ -2006,137 +2143,9 @@ void b3BeginBullets( b3World* world, b3StepContext* stepContext )
 		b3TracyCZoneEnd( joint_events );
 	}
 
-	// Report hit events
+	// Keep the pre-solve buffer below the constraint scratch until it is freed.
 	if ( stepContext->hitVelocities != NULL )
 	{
-		b3TracyCZoneNC( hit_events, "Hit Events", b3_colorRosyBrown, true );
-		uint64_t hitTicks = b3GetTicks();
-
-		B3_ASSERT( world->contactHitEvents.count == 0 );
-
-		// Fast path: if no worker flagged any hit-event candidates during b2StoreImpulsesTask, skip entirely.
-		bool anyHitEvents = false;
-		for ( int i = 0; i < world->workerCount; ++i )
-		{
-			if ( world->taskContexts.data[i].hasHitEvents )
-			{
-				anyHitEvents = true;
-				break;
-			}
-		}
-
-		if ( anyHitEvents )
-		{
-			// Union per-worker bits into worker 0's bit set.
-			b3BitSet* hitEventBitSet = &world->taskContexts.data[0].hitEventBitSet;
-			for ( int i = 1; i < world->workerCount; ++i )
-			{
-				if ( world->taskContexts.data[i].hasHitEvents )
-				{
-					b3InPlaceUnion( hitEventBitSet, &world->taskContexts.data[i].hitEventBitSet );
-				}
-			}
-
-			float threshold = world->hitEventThreshold;
-			b3Contact* contactArray = world->contacts.data;
-			uint16_t worldId = world->worldId;
-
-			uint32_t wordCount = hitEventBitSet->blockCount;
-			uint64_t* bits = hitEventBitSet->bits;
-			for ( uint32_t k = 0; k < wordCount; ++k )
-			{
-				uint64_t word = bits[k];
-				while ( word != 0 )
-				{
-					uint32_t ctz = b3CTZ64( word );
-					int contactId = (int)( 64 * k + ctz );
-
-					b3Contact* contact = contactArray + contactId;
-					B3_ASSERT( contact->setIndex == b3_awakeSet && contact->colorIndex != B3_NULL_INDEX );
-
-					b3Shape* shapeA = b3Array_Get( world->shapes, contact->shapeIdA );
-					b3Shape* shapeB = b3Array_Get( world->shapes, contact->shapeIdB );
-					b3Body* bodyA = b3Array_Get( world->bodies, shapeA->bodyId );
-					b3Body* bodyB = b3Array_Get( world->bodies, shapeB->bodyId );
-					b3BodySim* simA = b3GetBodySim( world, bodyA );
-					b3BodySim* simB = b3GetBodySim( world, bodyB );
-					b3Pos midCenter = b3LerpPosition( simA->center, simB->center, 0.5f );
-
-					b3ContactHitEvent event = { 0 };
-					event.approachSpeed = threshold;
-
-					const b3ManifoldPoint* bestPoint = NULL;
-					int manifoldCount = contact->manifoldCount;
-					b3Manifold* manifolds = contact->manifolds;
-					for ( int i = 0; i < manifoldCount; ++i )
-					{
-						b3Manifold* manifold = manifolds + i;
-						int pointCount = manifold->pointCount;
-						for ( int p = 0; p < pointCount; ++p )
-						{
-							b3ManifoldPoint* mp = manifold->points + p;
-							float approachSpeed = -mp->normalVelocity;
-
-							// Need to check total impulse because the point may be speculative and not colliding
-							if ( approachSpeed > event.approachSpeed && mp->totalNormalImpulse > 0.0f )
-							{
-								event.approachSpeed = approachSpeed;
-								event.point = b3OffsetPos( midCenter, b3Lerp( mp->anchorA, mp->anchorB, 0.5f ) );
-								event.normal = manifold->normal;
-								bestPoint = mp;
-							}
-						}
-					}
-
-					if ( bestPoint != NULL )
-					{
-						event.shapeIdA = (b3ShapeId){ shapeA->id + 1, worldId, shapeA->generation };
-						event.shapeIdB = (b3ShapeId){ shapeB->id + 1, worldId, shapeB->generation };
-
-						event.contactId = (b3ContactId){
-							.index1 = contact->contactId + 1,
-							.world0 = worldId,
-							.padding = 0,
-							.generation = contact->generation,
-						};
-
-						// shapeB is never a compound today (asserted in b3CreateContact), so the
-						// childIndex argument is irrelevant for it. shapeA carries the compound.
-						event.userMaterialIdA = b3GetShapeUserMaterialId( shapeA, contact->childIndex, bestPoint->triangleIndex );
-						event.userMaterialIdB = b3GetShapeUserMaterialId( shapeB, 0, bestPoint->triangleIndex );
-
-						// Use the same pre-solve offsets as the normal velocity calculation.
-						// The reported world point and centers have already moved.
-						if ( bodyA->setIndex == b3_awakeSet )
-						{
-							B3_ASSERT( 0 <= bodyA->localIndex && bodyA->localIndex < stepContext->awakeBodyCount );
-							b3BodyVelocity vA = stepContext->hitVelocities[bodyA->localIndex];
-							event.linearVelocityA = vA.linearVelocity;
-							event.angularVelocityA = vA.angularVelocity;
-							event.pointVelocityA = b3Add( vA.linearVelocity, b3Cross( vA.angularVelocity, bestPoint->anchorA ) );
-						}
-
-						if ( bodyB->setIndex == b3_awakeSet )
-						{
-							B3_ASSERT( 0 <= bodyB->localIndex && bodyB->localIndex < stepContext->awakeBodyCount );
-							b3BodyVelocity vB = stepContext->hitVelocities[bodyB->localIndex];
-							event.linearVelocityB = vB.linearVelocity;
-							event.angularVelocityB = vB.angularVelocity;
-							event.pointVelocityB = b3Add( vB.linearVelocity, b3Cross( vB.angularVelocity, bestPoint->anchorB ) );
-						}
-
-						b3Array_Push( world->contactHitEvents, event );
-					}
-
-					// Clear the smallest set bit
-					word = word & ( word - 1 );
-				}
-			}
-		}
-
-		world->profile.hitEvents = b3GetMilliseconds( hitTicks );
-		b3TracyCZoneEnd( hit_events );
-
 		b3StackFree( &world->stack, stepContext->hitVelocities );
 		stepContext->hitVelocities = NULL;
 	}
