@@ -1296,6 +1296,14 @@ static void b3RecDispatch_CreateFilterJoint( const b3RecArgs_CreateFilterJoint* 
 	b3RecCheckJointId( rdr, b3CreateFilterJoint( rdr->replayWorldId, &def ), recId );
 }
 
+static void b3RecDispatch_CreateCollisionExclusion( const b3RecArgs_CreateCollisionExclusion* a, b3RecReader* rdr )
+{
+	b3JointId recId = b3RecR_JOINTID( rdr );
+	b3BodyId bodyA = b3RecMakeBodyId( rdr, a->bodyA );
+	b3BodyId bodyB = b3RecMakeBodyId( rdr, a->bodyB );
+	b3RecCheckJointId( rdr, b3CreateCollisionExclusion( bodyA, bodyB ), recId );
+}
+
 static void b3RecDispatch_CreateMotorJoint( const b3RecArgs_CreateMotorJoint* a, b3RecReader* rdr )
 {
 	b3JointId recId = b3RecR_JOINTID( rdr );

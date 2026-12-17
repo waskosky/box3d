@@ -4265,7 +4265,7 @@ void b3ValidateConnectivity( b3World* world )
 
 			b3Body* otherBody = b3Array_Get( world->bodies, joint->edges[otherEdgeIndex].bodyId );
 
-			if ( bodySetIndex == b3_disabledSet || otherBody->setIndex == b3_disabledSet )
+			if ( bodySetIndex == b3_disabledSet || otherBody->setIndex == b3_disabledSet || joint->type == b3_collisionExclusion )
 			{
 				B3_ASSERT( joint->islandId == B3_NULL_INDEX );
 			}
@@ -4443,7 +4443,7 @@ void b3ValidateSolverSets( b3World* world )
 						{
 							B3_ASSERT( joint->setIndex == b3_disabledSet );
 						}
-						else if ( setIndex == b3_staticSet && otherBody->setIndex == b3_staticSet )
+						else if ( joint->type == b3_collisionExclusion || ( setIndex == b3_staticSet && otherBody->setIndex == b3_staticSet ) )
 						{
 							B3_ASSERT( joint->setIndex == b3_staticSet );
 						}

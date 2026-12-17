@@ -1362,6 +1362,65 @@ static int TestCreateJointClearsContacts( void )
 	return 0;
 }
 
+static int TestCollisionExclusion( void )
+{
+	JointFixture f = CreateJointFixture();
+	b3BodyDef def = b3DefaultBodyDef();
+	def.type = b3_dynamicBody;
+	def.position = (b3Pos){ 20, 4, 0 };
+	b3BodyId peer = b3CreateBody( f.worldId, &def );
+	b3ShapeDef shapeDef = b3DefaultShapeDef();
+	b3BoxHull box = b3MakeCubeHull( 0.5f );
+	b3CreateHullShape( peer, &shapeDef, &box.base );
+
+	b3Body_RequestSleep( peer );
+	b3JointId exclusion = b3CreateCollisionExclusion( f.bodyId, peer );
+	ENSURE( b3Joint_GetType( exclusion ) == b3_collisionExclusion );
+	ENSURE( !b3Body_IsAwake( peer ) );
+	b3Body_SetType( f.bodyId, b3_kinematicBody );
+	b3Body_SetType( f.bodyId, b3_dynamicBody );
+	b3Body_Disable( f.bodyId );
+	b3Body_Enable( f.bodyId );
+	ENSURE( !b3Body_IsAwake( peer ) );
+	b3Body_RequestSleep( f.bodyId );
+	b3Body_SetAwake( peer, true );
+	ENSURE( !b3Body_IsAwake( f.bodyId ) );
+	b3DestroyBody( peer );
+	ENSURE( !b3Joint_IsValid( exclusion ) && !b3Body_IsAwake( f.bodyId ) );
+
+	// A layer mask can still block otherwise overlapping fixtures.
+	b3BoxHull support = b3MakeOffsetBoxHull( 0.5f, 0.5f, 0.5f, (b3Vec3){ 0, 3, 0 } );
+	shapeDef.filter.maskBits = 0;
+	b3ShapeId masked = b3CreateHullShape( f.groundId, &shapeDef, &support.base );
+	b3JointId blocked = b3CreateCollisionExclusion( f.bodyId, f.groundId );
+	b3DestroyJoint( blocked, false );
+	ENSURE( !b3Body_IsAwake( f.bodyId ) );
+	b3DestroyShape( masked, false );
+
+	// Only a real support loss should wake a sleeper. Restoring the last
+	// unblocked pair must work without an explicit wake or a moving proxy.
+	shapeDef = b3DefaultShapeDef();
+	b3CreateHullShape( f.groundId, &shapeDef, &support.base );
+	b3Body_SetAwake( f.bodyId, true );
+	b3World_Step( f.worldId, 1.0f / 60.0f, 4 );
+	b3ContactData contact;
+	ENSURE( b3Body_GetContactData( f.bodyId, &contact, 1 ) == 1 );
+	b3Body_RequestSleep( f.bodyId );
+	b3JointId a = b3CreateCollisionExclusion( f.bodyId, f.groundId );
+	ENSURE( b3Body_IsAwake( f.bodyId ) );
+	b3JointId b = b3CreateCollisionExclusion( f.groundId, f.bodyId );
+	b3Body_RequestSleep( f.bodyId );
+	b3DestroyJoint( a, false );
+	b3World_Step( f.worldId, 1.0f / 60.0f, 4 );
+	ENSURE( !b3Body_IsAwake( f.bodyId ) && b3Body_GetContactCapacity( f.bodyId ) == 0 );
+	b3DestroyJoint( b, false );
+	b3World_Step( f.worldId, 1.0f / 60.0f, 4 );
+	ENSURE( b3Body_GetContactCapacity( f.bodyId ) == 1 );
+	ENSURE( b3Body_GetContactData( f.bodyId, &contact, 1 ) > 0 );
+	b3DestroyWorld( f.worldId );
+	return 0;
+}
+
 static int TestDestroyLastCollisionBlocker( void )
 {
 	JointFixture f = CreateJointFixture();
@@ -1735,6 +1794,7 @@ int JointTest( void )
 	RUN_SUBTEST( TestParallelJoint );
 	RUN_SUBTEST( TestDistanceJoint );
 	RUN_SUBTEST( TestFilterJoint );
+	RUN_SUBTEST( TestCollisionExclusion );
 	RUN_SUBTEST( TestMotorJoint );
 	RUN_SUBTEST( TestMoverJoint );
 	RUN_SUBTEST( TestPogoJoint );

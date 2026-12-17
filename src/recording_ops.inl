@@ -77,6 +77,7 @@ B3_REC_OP( 0x3A, BodyAllowFastRotation, RET_NONE, ARG( BODYID, body ) ARG( BOOL,
 B3_REC_OP( 0x3B, BodySetSafetyFactor, RET_NONE, ARG( BODYID, body ) ARG( F32, value ) )
 B3_REC_OP( 0x3C, BodySetShapeFilter, RET_NONE, ARG( BODYID, body ) ARG( FILTER, filter ) )
 B3_REC_OP( 0x3D, BodyRequestSleep, RET_NONE, ARG( BODYID, body ) )
+B3_REC_OP( 0x3E, CreateCollisionExclusion, RET_JOINTID, ARG( BODYID, bodyA ) ARG( BODYID, bodyB ) )
 
 // Shape create/destroy
 B3_REC_OP( 0x40, CreateSphereShape, RET_SHAPEID, ARG( BODYID, body ) ARG( SHAPEDEF, def ) ARG( SPHERE, sphere ) )

@@ -379,7 +379,7 @@ void b3DestroyBody( b3BodyId bodyId )
 		edgeKey = joint->edges[edgeIndex].nextKey;
 
 		// Careful because this modifies the list being traversed
-		b3DestroyJointInternal( world, joint, wakeBodies );
+		b3DestroyJointInternal( world, joint, joint->type != b3_collisionExclusion );
 	}
 
 	// Destroy all contacts attached to this body.
@@ -1672,7 +1672,7 @@ void b3Body_SetType( b3BodyId bodyId, b3BodyType type )
 		const b3Joint* joint = b3Array_Get( world->joints, jointKey >> 1 );
 		int edgeIndex = jointKey & 1;
 		jointKey = joint->edges[edgeIndex].nextKey;
-		if ( joint->setIndex != b3_disabledSet )
+		if ( joint->setIndex != b3_disabledSet && joint->type != b3_collisionExclusion )
 		{
 			b3Body* other = b3Array_Get( world->bodies, joint->edges[edgeIndex ^ 1].bodyId );
 			b3WakeBody( world, other );
@@ -1691,8 +1691,8 @@ void b3Body_SetType( b3BodyId bodyId, b3BodyType type )
 		b3Joint* joint = b3Array_Get( world->joints, jointId );
 		jointKey = joint->edges[edgeIndex].nextKey;
 
-		// Joint may be disabled by other body
-		if ( joint->setIndex == b3_disabledSet )
+		// Exclusions never change solver sets with the body type.
+		if ( joint->setIndex == b3_disabledSet || joint->type == b3_collisionExclusion )
 		{
 			continue;
 		}
@@ -1748,8 +1748,7 @@ void b3Body_SetType( b3BodyId bodyId, b3BodyType type )
 
 		jointKey = joint->edges[edgeIndex].nextKey;
 
-		// Joint may be disabled by other body
-		if ( joint->setIndex == b3_disabledSet )
+		if ( joint->setIndex == b3_disabledSet || joint->type == b3_collisionExclusion )
 		{
 			continue;
 		}
@@ -1803,7 +1802,7 @@ void b3Body_SetType( b3BodyId bodyId, b3BodyType type )
 			continue;
 		}
 
-		if ( body->type != b3_dynamicBody && otherBody->type != b3_dynamicBody )
+		if ( joint->type == b3_collisionExclusion || ( body->type != b3_dynamicBody && otherBody->type != b3_dynamicBody ) )
 		{
 			continue;
 		}
@@ -2402,7 +2401,7 @@ void b3Body_Enable( b3BodyId bodyId )
 
 		// Transfer joint first
 		int jointSetId;
-		if ( bodyA->type != b3_dynamicBody && bodyB->type != b3_dynamicBody )
+		if ( joint->type == b3_collisionExclusion || ( bodyA->type != b3_dynamicBody && bodyB->type != b3_dynamicBody ) )
 		{
 			jointSetId = b3_staticSet;
 		}

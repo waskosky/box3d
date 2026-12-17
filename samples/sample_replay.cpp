@@ -82,6 +82,8 @@ static const char* ReplayJointTypeName( b3JointType type )
 			return "distance";
 		case b3_filterJoint:
 			return "filter";
+		case b3_collisionExclusion:
+			return "collision exclusion";
 		case b3_motorJoint:
 			return "motor";
 		case b3_prismaticJoint:

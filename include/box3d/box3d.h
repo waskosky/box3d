@@ -1576,6 +1576,11 @@ B3_API float b3PogoJoint_GetImpulse( b3JointId jointId );
 /// @see b3FilterJointDef for details
 B3_API b3JointId b3CreateFilterJoint( b3WorldId worldId, const b3FilterJointDef* def );
 
+/// Disable collision for a pair without connecting their simulation islands.
+/// Removing a touching contact wakes its bodies. Otherwise the bodies sleep independently.
+/// Destroy with b3DestroyJoint(id, false) to restore collision without forcing a wake.
+B3_API b3JointId b3CreateCollisionExclusion( b3BodyId bodyIdA, b3BodyId bodyIdB );
+
 /**@}*/ // filter_joint
 
 /**

@@ -1509,6 +1509,9 @@ static int AllOps( void )
 	filterDef.base.bodyIdB = jb[3];
 	b3JointId filterId = b3CreateFilterJoint( worldId, &filterDef );
 	ENSURE( b3Joint_IsValid( filterId ) );
+	b3JointId exclusion = b3CreateCollisionExclusion( jb[0], jb[8] );
+	ENSURE( b3Joint_IsValid( exclusion ) );
+	b3DestroyJoint( exclusion, false );
 
 	b3DistanceJointDef tmpJointDef = b3DefaultDistanceJointDef();
 	tmpJointDef.base.bodyIdA = jb[0];

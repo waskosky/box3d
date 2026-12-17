@@ -191,7 +191,7 @@ b3JointSim* b3GetJointSimCheckType( b3JointId jointId, b3JointType type )
 	return jointSim;
 }
 
-static void b3DestroyContactsBetweenBodies( b3World* world, b3Body* bodyA, b3Body* bodyB )
+static void b3DestroyContactsBetweenBodies( b3World* world, b3Body* bodyA, b3Body* bodyB, bool wakeBodies )
 {
 	int contactKey;
 	int otherBodyId;
@@ -207,9 +207,6 @@ static void b3DestroyContactsBetweenBodies( b3World* world, b3Body* bodyA, b3Bod
 		contactKey = bodyB->headContactKey;
 		otherBodyId = bodyA->id;
 	}
-
-	// no need to wake bodies when a joint removes collision between them
-	bool wakeBodies = false;
 
 	// destroy the contacts
 	while ( contactKey != B3_NULL_INDEX )
@@ -262,7 +259,8 @@ static b3JointPair b3CreateJoint( b3World* world, const b3JointDef* def, b3Joint
 	// Do this first so world arrays are not disturbed in the following code.
 	if ( def->collideConnected == false )
 	{
-		b3DestroyContactsBetweenBodies( world, bodyA, bodyB );
+		// A filter-only pair has no constraint to replace the lost support.
+		b3DestroyContactsBetweenBodies( world, bodyA, bodyB, type == b3_collisionExclusion );
 	}
 
 	int bodyIdA = bodyA->id;
@@ -335,9 +333,9 @@ static b3JointPair b3CreateJoint( b3World* world, const b3JointDef* def, b3Joint
 		jointSim->bodyIdA = bodyIdA;
 		jointSim->bodyIdB = bodyIdB;
 	}
-	else if ( bodyA->type != b3_dynamicBody && bodyB->type != b3_dynamicBody )
+	else if ( type == b3_collisionExclusion || ( bodyA->type != b3_dynamicBody && bodyB->type != b3_dynamicBody ) )
 	{
-		// joint is not attached to a dynamic body
+		// Keep the body edges used by b3ShouldBodiesCollide without a solver constraint.
 		b3SolverSet* set = b3GetSolverSet( world, b3_staticSet );
 		joint->setIndex = b3_staticSet;
 		joint->localIndex = set->jointSims.count;
@@ -715,6 +713,30 @@ b3JointId b3CreateTireJoint( b3WorldId worldId, const b3TireJointDef* def )
 
 	b3JointId jointId = { joint->jointId + 1, world->worldId, pair.joint->generation };
 	B3_REC_CREATE( world, CreateTireJoint, jointId, worldId, *def );
+	return jointId;
+}
+
+b3JointId b3CreateCollisionExclusion( b3BodyId bodyIdA, b3BodyId bodyIdB )
+{
+	if ( bodyIdA.world0 != bodyIdB.world0 || B3_ID_EQUALS( bodyIdA, bodyIdB ) ||
+		 !b3Body_IsValid( bodyIdA ) || !b3Body_IsValid( bodyIdB ) )
+	{
+		return b3_nullJointId;
+	}
+
+	b3World* world = b3GetUnlockedWorld( bodyIdA.world0 );
+	if ( world == NULL )
+	{
+		return b3_nullJointId;
+	}
+
+	b3JointDef def = b3DefaultJointDef();
+	def.bodyIdA = bodyIdA;
+	def.bodyIdB = bodyIdB;
+	def.collideConnected = false;
+	b3JointPair pair = b3CreateJoint( world, &def, b3_collisionExclusion );
+	b3JointId jointId = { pair.joint->jointId + 1, world->worldId, pair.joint->generation };
+	B3_REC_CREATE( world, CreateCollisionExclusion, jointId, bodyIdA, bodyIdB );
 	return jointId;
 }
 
@@ -1117,8 +1139,57 @@ void b3DestroyJointInternal( b3World* world, b3Joint* joint, bool wakeBodies )
 	b3ValidateSolverSets( world );
 }
 
-static void b3RequeryConnectedBodies( b3World* world, const b3Body* bodyA, const b3Body* bodyB )
+// Cold path: both endpoints are dormant and their last exclusion just went
+// away. Only a pair of overlapping solid fixtures can need contact processing.
+static bool b3MayRestoreContact( b3World* world, const b3Body* bodyA, const b3Body* bodyB )
 {
+	if ( bodyA->shapeCount > 1 && bodyB->shapeCount > 1 )
+	{
+		b3AABB a = b3Body_ComputeAABB( b3MakeBodyId( world, bodyA->id ) );
+		b3AABB b = b3Body_ComputeAABB( b3MakeBodyId( world, bodyB->id ) );
+		if ( !b3AABB_Overlaps( a, b ) )
+		{
+			return false;
+		}
+	}
+
+	for ( int i = bodyA->headShapeId; i != B3_NULL_INDEX; )
+	{
+		const b3Shape* a = b3Array_Get( world->shapes, i );
+		i = a->nextShapeId;
+		if ( a->sensorIndex != B3_NULL_INDEX )
+		{
+			continue;
+		}
+		for ( int j = bodyB->headShapeId; j != B3_NULL_INDEX; )
+		{
+			const b3Shape* b = b3Array_Get( world->shapes, j );
+			j = b->nextShapeId;
+			if ( b->sensorIndex == B3_NULL_INDEX && b3AABB_Overlaps( a->aabb, b->aabb ) && b3ShouldShapesCollide( a->filter, b->filter ) )
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+static void b3RequeryConnectedBodies( b3World* world, b3Body* bodyA, b3Body* bodyB, bool exclusion )
+{
+	if ( !b3ShouldBodiesCollide( world, bodyA, bodyB ) )
+	{
+		return;
+	}
+
+	// A new pair between two dormant bodies otherwise stays in the disabled
+	// contact set. Wake one endpoint only if a contact is possible. The normal
+	// touching transition wakes the other, if necessary.
+	if ( exclusion && bodyA->setIndex != b3_awakeSet && bodyB->setIndex != b3_awakeSet &&
+		 b3MayRestoreContact( world, bodyA, bodyB ) )
+	{
+		b3WakeBodyWithLock( world, bodyA->type == b3_dynamicBody ? bodyA : bodyB );
+	}
+
 	// One body is enough to discover the pair. Prefer the one with fewer proxies.
 	int shapeId = bodyA->shapeCount < bodyB->shapeCount ? bodyA->headShapeId : bodyB->headShapeId;
 	while ( shapeId != B3_NULL_INDEX )
@@ -1144,6 +1215,7 @@ void b3DestroyJoint( b3JointId jointId, bool wakeAttached )
 
 	b3Joint* joint = b3GetJointFullId( world, jointId );
 	bool checkCollision = joint->collideConnected == false && joint->setIndex != b3_disabledSet;
+	bool exclusion = joint->type == b3_collisionExclusion;
 	int bodyIdA = joint->edges[0].bodyId;
 	int bodyIdB = joint->edges[1].bodyId;
 	b3DestroyJointInternal( world, joint, wakeAttached );
@@ -1155,10 +1227,7 @@ void b3DestroyJoint( b3JointId jointId, bool wakeAttached )
 	{
 		b3Body* bodyA = b3Array_Get( world->bodies, bodyIdA );
 		b3Body* bodyB = b3Array_Get( world->bodies, bodyIdB );
-		if ( b3ShouldBodiesCollide( world, bodyA, bodyB ) )
-		{
-			b3RequeryConnectedBodies( world, bodyA, bodyB );
-		}
+		b3RequeryConnectedBodies( world, bodyA, bodyB, exclusion );
 	}
 }
 
@@ -1248,13 +1317,18 @@ void b3Joint_SetCollideConnected( b3JointId jointId, bool shouldCollide )
 	b3Body* bodyA = b3Array_Get( world->bodies, joint->edges[0].bodyId );
 	b3Body* bodyB = b3Array_Get( world->bodies, joint->edges[1].bodyId );
 
+	if ( joint->setIndex == b3_disabledSet )
+	{
+		return;
+	}
+
 	if ( shouldCollide )
 	{
-		b3RequeryConnectedBodies( world, bodyA, bodyB );
+		b3RequeryConnectedBodies( world, bodyA, bodyB, joint->type == b3_collisionExclusion );
 	}
 	else
 	{
-		b3DestroyContactsBetweenBodies( world, bodyA, bodyB );
+		b3DestroyContactsBetweenBodies( world, bodyA, bodyB, joint->type == b3_collisionExclusion );
 	}
 }
 
@@ -1320,6 +1394,7 @@ static b3Vec3 b3GetJointSimTorque( b3World* world, b3JointSim* base )
 		case b3_distanceJoint:
 			return b3Vec3_zero;
 
+		case b3_collisionExclusion:
 		case b3_filterJoint:
 			return b3Vec3_zero;
 
@@ -1457,6 +1532,7 @@ static b3Vec3 b3GetJointConstraintForce( b3World* world, b3Joint* joint )
 		case b3_distanceJoint:
 			return b3GetDistanceJointForce( world, base );
 
+		case b3_collisionExclusion:
 		case b3_filterJoint:
 			return b3Vec3_zero;
 
@@ -1572,6 +1648,7 @@ float b3Joint_GetLinearSeparation( b3JointId jointId )
 		case b3_tireJoint:
 			return 0.0f;
 
+		case b3_collisionExclusion:
 		case b3_filterJoint:
 			return 0.0f;
 
@@ -1693,6 +1770,7 @@ float b3Joint_GetAngularSeparation( b3JointId jointId )
 		case b3_tireJoint:
 			return 0.0f;
 
+		case b3_collisionExclusion:
 		case b3_filterJoint:
 			return 0.0f;
 
@@ -1830,6 +1908,7 @@ void b3PrepareJoint( b3JointSim* joint, b3StepContext* context )
 			b3PrepareDistanceJoint( joint, context );
 			break;
 
+		case b3_collisionExclusion:
 		case b3_filterJoint:
 			break;
 
@@ -1890,6 +1969,7 @@ void b3WarmStartJoint( b3JointSim* joint, b3StepContext* context )
 			b3WarmStartDistanceJoint( joint, context );
 			break;
 
+		case b3_collisionExclusion:
 		case b3_filterJoint:
 			break;
 
@@ -1952,6 +2032,7 @@ void b3SolveJoint( b3JointSim* joint, b3StepContext* context, bool useBias )
 			b3SolveDistanceJoint( joint, context, useBias );
 			break;
 
+		case b3_collisionExclusion:
 		case b3_filterJoint:
 			break;
 
@@ -2081,6 +2162,7 @@ void b3DrawJoint( b3DebugDraw* draw, b3World* world, b3Joint* joint )
 			b3DrawDistanceJoint( draw, jointSim, transformA, transformB );
 			break;
 
+		case b3_collisionExclusion:
 		case b3_filterJoint:
 			draw->DrawSegmentFcn( pA, pB, b3_colorGold, draw->context );
 			break;

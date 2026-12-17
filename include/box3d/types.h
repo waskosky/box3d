@@ -706,6 +706,7 @@ typedef enum b3JointType
 	b3_pogoJoint,
 	b3_motionLockJoint,
 	b3_tireJoint,
+	b3_collisionExclusion,
 } b3JointType;
 
 /// Base joint definition used by all joint types. The local frames are measured from the
