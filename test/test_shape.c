@@ -1356,6 +1356,15 @@ static int ShapeApplyBuoyancyTest( void )
 		ENSURE_SMALL( b3Length( b3Body_GetLinearVelocity( bodyIds[j] ) ), 0.01f );
 	}
 
+	// A submerged neutral sphere in a local field must not feel world buoyancy.
+	b3Body_SetGravityScale( sphereBodyId, 0.0f );
+	b3Body_SetLinearVelocity( sphereBodyId, b3Vec3_zero );
+	b3Vec3 field = { 0.0f, -2.0f, 0.0f };
+	b3Body_ApplyForceToCenter( sphereBodyId, b3MulSV( b3Body_GetMass( sphereBodyId ), field ), true );
+	b3Shape_ApplyBuoyancyWithGravity( sphereShapeId, up, (b3Pos){ 0, 5, 0 }, 1.0f, b3Vec3_zero, 0.0f, 0.0f, field, true );
+	b3World_Step( worldId, 1.0f / 60.0f, 4 );
+	ENSURE_SMALL( b3Body_GetLinearVelocity( sphereBodyId ).y, 0.0001f );
+
 	// Out of the water, a sleeping body stays asleep
 	b3Body_SetAwake( boxBodyId, false );
 	b3Pos lowPosition = { 0.0f, -10.0f, 0.0f };

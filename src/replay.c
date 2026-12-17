@@ -1246,6 +1246,13 @@ static void b3RecDispatch_ShapeApplyBuoyancy( const b3RecArgs_ShapeApplyBuoyancy
 						   a->waterVelocity, a->linearDrag, a->angularDrag, a->wake );
 }
 
+static void b3RecDispatch_ShapeApplyBuoyancyWithGravity( const b3RecArgs_ShapeApplyBuoyancyWithGravity* a,
+													   b3RecReader* rdr )
+{
+	b3Shape_ApplyBuoyancyWithGravity( b3RecMakeShapeId( rdr, a->shape ), a->waterNormal, a->waterPosition, a->density,
+									  a->waterVelocity, a->linearDrag, a->angularDrag, a->gravity, a->wake );
+}
+
 // Joint creates: remap body ids in the def before calling the API.
 
 static void b3RecDispatch_CreateParallelJoint( const b3RecArgs_CreateParallelJoint* a, b3RecReader* rdr )

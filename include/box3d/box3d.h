@@ -1174,6 +1174,12 @@ B3_API void b3Shape_ApplyWind( b3ShapeId shapeId, b3Vec3 wind, float drag, float
 B3_API void b3Shape_ApplyBuoyancy( b3ShapeId shapeId, b3Vec3 waterNormal, b3Pos waterPosition, float density,
 								   b3Vec3 waterVelocity, float linearDrag, float angularDrag, bool wake );
 
+/// As b3Shape_ApplyBuoyancy, with an explicit fluid gravity vector for local fields.
+/// Does not change world gravity or apply the body's weight.
+B3_API void b3Shape_ApplyBuoyancyWithGravity( b3ShapeId shapeId, b3Vec3 waterNormal, b3Pos waterPosition,
+											 float density, b3Vec3 waterVelocity, float linearDrag, float angularDrag,
+											 b3Vec3 gravity, bool wake );
+
 /** @} */ // shape
 
 /**

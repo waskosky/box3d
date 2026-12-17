@@ -1727,6 +1727,8 @@ static int AllOps( void )
 			b3Body_SetShapeFilter( boxBodyId, shapeFilter );
 			b3MoverJoint_SetMaxVelocityForce( moverJointId, 60.0f );
 			b3Shape_ApplyWind( capsuleShapeId, (b3Vec3){ 1.0f, 0.0f, 0.0f }, 0.1f, 0.0f, true );
+			b3Shape_ApplyBuoyancyWithGravity( sphereShapeId, (b3Vec3){ 0, 1, 0 }, (b3Pos){ 0, 100, 0 }, 1.0f,
+											  b3Vec3_zero, 0.0f, 0.0f, (b3Vec3){ 0, -2, 0 }, true );
 			b3Shape_ApplyBuoyancy( capsuleShapeId, (b3Vec3){ 0.0f, 1.0f, 0.0f }, (b3Pos){ 0.0f, 100.0f, 0.0f }, 2.0f,
 								   (b3Vec3){ 0.5f, 0.0f, 0.0f }, 1.0f, 0.5f, true );
 		}

@@ -2700,8 +2700,8 @@ b3SubmergedVolume b3ComputeSubmergedCapsule( const b3Capsule* capsule, b3Plane p
 	return result;
 }
 
-void b3Shape_ApplyBuoyancy( b3ShapeId shapeId, b3Vec3 waterNormal, b3Pos waterPosition, float density,
-							b3Vec3 waterVelocity, float linearDrag, float angularDrag, bool wake )
+static void b3ApplyBuoyancy( b3ShapeId shapeId, b3Vec3 waterNormal, b3Pos waterPosition, float density,
+							 b3Vec3 waterVelocity, float linearDrag, float angularDrag, const b3Vec3* localGravity, bool wake )
 {
 	B3_CHECK_INPUT( b3IsValidVec3( waterNormal ) && b3IsNormalized( waterNormal ) );
 	B3_CHECK_INPUT( b3IsValidPosition( waterPosition ) );
@@ -2718,8 +2718,16 @@ void b3Shape_ApplyBuoyancy( b3ShapeId shapeId, b3Vec3 waterNormal, b3Pos waterPo
 		return;
 	}
 
-	B3_REC( world, ShapeApplyBuoyancy, shapeId, waterNormal, waterPosition, density, waterVelocity, linearDrag,
-			angularDrag, wake );
+	if ( localGravity != NULL )
+	{
+		B3_REC( world, ShapeApplyBuoyancyWithGravity, shapeId, waterNormal, waterPosition, density, waterVelocity,
+				linearDrag, angularDrag, *localGravity, wake );
+	}
+	else
+	{
+		B3_REC( world, ShapeApplyBuoyancy, shapeId, waterNormal, waterPosition, density, waterVelocity, linearDrag,
+				angularDrag, wake );
+	}
 
 	b3Shape* shape = b3GetShape( world, shapeId );
 
@@ -2787,7 +2795,7 @@ void b3Shape_ApplyBuoyancy( b3ShapeId shapeId, b3Vec3 waterNormal, b3Pos waterPo
 	// Weight of the displaced fluid acting at the center of buoyancy, the centroid of the submerged volume
 	// https://en.wikipedia.org/wiki/Archimedes%27_principle
 	// https://en.wikipedia.org/wiki/Buoyancy
-	b3Vec3 buoyancyForce = b3MulSV( -displacedMass, world->gravity );
+	b3Vec3 buoyancyForce = b3MulSV( -displacedMass, localGravity != NULL ? *localGravity : world->gravity );
 
 	// Linear drag scaled by displaced mass.
 	// https://en.wikipedia.org/wiki/Drag_(physics)#Low_Reynolds_numbers:_Stokes'_drag
@@ -2857,6 +2865,19 @@ void b3Shape_ApplyBuoyancy( b3ShapeId shapeId, b3Vec3 waterNormal, b3Pos waterPo
 
 	sim->force = b3Add( sim->force, force );
 	sim->torque = b3Add( sim->torque, torque );
+}
+
+void b3Shape_ApplyBuoyancy( b3ShapeId shapeId, b3Vec3 waterNormal, b3Pos waterPosition, float density,
+							b3Vec3 waterVelocity, float linearDrag, float angularDrag, bool wake )
+{
+	b3ApplyBuoyancy( shapeId, waterNormal, waterPosition, density, waterVelocity, linearDrag, angularDrag, NULL, wake );
+}
+
+void b3Shape_ApplyBuoyancyWithGravity( b3ShapeId shapeId, b3Vec3 waterNormal, b3Pos waterPosition, float density,
+									   b3Vec3 waterVelocity, float linearDrag, float angularDrag, b3Vec3 gravity, bool wake )
+{
+	B3_CHECK_INPUT( b3IsValidVec3( gravity ) );
+	b3ApplyBuoyancy( shapeId, waterNormal, waterPosition, density, waterVelocity, linearDrag, angularDrag, &gravity, wake );
 }
 
 typedef struct b3MeshImpactContext
