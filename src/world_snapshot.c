@@ -672,6 +672,7 @@ static void b3DesShapes( b3SnapReader* r, b3World* world, b3RecReader* rdr )
 	}
 
 	b3Array_Resize( world->shapes, count );
+	world->hitEventShapeCount = 0;
 	if ( count > 0 )
 	{
 		memset( world->shapes.data, 0, (size_t)count * sizeof( b3Shape ) );
@@ -688,6 +689,7 @@ static void b3DesShapes( b3SnapReader* r, b3World* world, b3RecReader* rdr )
 		memset( &dst->capsule, 0, sizeof( dst->capsule ) );
 
 		bool isLive = ( dst->id == i );
+		world->hitEventShapeCount += isLive && ( dst->flags & b3_enableHitEvents ) != 0;
 
 		// Carry the renderer handle over when the same shape still occupies this slot. Consumed
 		// handles are nulled so the teardown sweep only releases the ones that vanished.

@@ -1463,10 +1463,14 @@ bool b3BeginSolve( b3World* world, b3StepContext* stepContext )
 		b3AtomicStoreInt( &stepContext->bulletBodyCount, 0 );
 		stepContext->bulletBodies = b3StackAlloc( &world->stack, awakeBodyCount * sizeof( int ), "bullet bodies" );
 
-		// Pre-step velocities of awake bodies for hit events
-		stepContext->hitVelocities =
-			b3StackAlloc( &world->stack, awakeBodyCount * sizeof( b3BodyVelocity ), "hit velocities" );
-		stepContext->saveHitVelocities = true;
+		// A hit needs the other body's velocity too, even if only one shape opted in.
+		// The step context starts zeroed. Avoid both the buffer and the copy when idle.
+		if ( world->hitEventShapeCount != 0 )
+		{
+			stepContext->hitVelocities =
+				b3StackAlloc( &world->stack, awakeBodyCount * sizeof( b3BodyVelocity ), "hit velocities" );
+			stepContext->saveHitVelocities = true;
+		}
 
 		b3ConstraintGraph* graph = &world->constraintGraph;
 		b3GraphColor* colors = graph->colors;
@@ -2009,6 +2013,7 @@ void b3BeginBullets( b3World* world, b3StepContext* stepContext )
 	}
 
 	// Report hit events
+	if ( stepContext->hitVelocities != NULL )
 	{
 		b3TracyCZoneNC( hit_events, "Hit Events", b3_colorRosyBrown, true );
 		uint64_t hitTicks = b3GetTicks();

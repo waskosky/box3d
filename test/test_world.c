@@ -470,6 +470,37 @@ static int TestContactEvents( void )
 	return 0;
 }
 
+static int TestHitEventSubscriptions( void )
+{
+	b3WorldDef def = b3DefaultWorldDef();
+	b3WorldId id = b3CreateWorld( &def );
+	b3World* world = b3GetWorld( id.index1 - 1 );
+	b3BodyDef bd = b3DefaultBodyDef();
+	bd.type = b3_dynamicBody;
+	b3BodyId body = b3CreateBody( id, &bd );
+	b3Sphere sphere = { { 0 }, 0.5f };
+	b3ShapeDef sd = b3DefaultShapeDef();
+	b3ShapeId a = b3CreateSphereShape( body, &sd, &sphere );
+	ENSURE( world->hitEventShapeCount == 0 );
+	sd.enableHitEvents = true;
+	sphere.center.x = 2.0f;
+	b3ShapeId b = b3CreateSphereShape( body, &sd, &sphere );
+	ENSURE( world->hitEventShapeCount == 1 );
+	b3Body_EnableHitEvents( body, true );
+	b3Shape_EnableHitEvents( a, true );
+	ENSURE( world->hitEventShapeCount == 2 );
+	b3Shape_EnableHitEvents( b, false );
+	b3Body_EnableHitEvents( body, false );
+	ENSURE( world->hitEventShapeCount == 0 );
+	b3Body_EnableHitEvents( body, true );
+	b3DestroyShape( b, true );
+	ENSURE( world->hitEventShapeCount == 1 );
+	b3DestroyBody( body );
+	ENSURE( world->hitEventShapeCount == 0 );
+	b3DestroyWorld( id );
+	return 0;
+}
+
 static int TestHitEvents( void )
 {
 	b3WorldDef worldDef = b3DefaultWorldDef();
@@ -2260,6 +2291,7 @@ int WorldTest( void )
 	RUN_SUBTEST( TestContinuousMoveEvent );
 	RUN_SUBTEST( TestContactEvents );
 	RUN_SUBTEST( TestHitEvents );
+	RUN_SUBTEST( TestHitEventSubscriptions );
 	RUN_SUBTEST( TestCompoundHitEvents );
 	RUN_SUBTEST( TestCompoundContactMaterials );
 	RUN_SUBTEST( TestBodyShapeSurfaceMaterial );

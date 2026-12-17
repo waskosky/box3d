@@ -176,6 +176,7 @@ static b3Shape* b3CreateShapeInternal( b3World* world, b3Body* body, b3WorldTran
 	shape->flags |= def->enableContactEvents ? b3_enableContactEvents : 0;
 	shape->flags |= def->enableCustomFiltering ? b3_enableCustomFiltering : 0;
 	shape->flags |= def->enableHitEvents ? b3_enableHitEvents : 0;
+	world->hitEventShapeCount += def->enableHitEvents;
 	shape->flags |= def->enablePreSolveEvents ? b3_enablePreSolveEvents : 0;
 	shape->flags |= def->enableSpeculativeContact ? b3_enableSpeculative : 0;
 	shape->proxyKey = B3_NULL_INDEX;
@@ -1067,6 +1068,9 @@ static void b3DestroyShapeAllocationForShapeChange( b3World* world, b3Shape* sha
 
 void b3DestroyShapeAllocations( b3World* world, b3Shape* shape )
 {
+	// Shared by explicit shape destruction and body teardown.
+	world->hitEventShapeCount -= ( shape->flags & b3_enableHitEvents ) != 0;
+	B3_ASSERT( world->hitEventShapeCount >= 0 );
 	b3DestroyShapeAllocationForShapeChange( world, shape );
 
 	if ( shape->materials != NULL )
@@ -1665,6 +1669,17 @@ bool b3Shape_ArePreSolveEventsEnabled( b3ShapeId shapeId )
 	return shape->flags & b3_enablePreSolveEvents;
 }
 
+void b3SetShapeHitEvents( b3World* world, b3Shape* shape, bool flag )
+{
+	if ( ( ( shape->flags & b3_enableHitEvents ) != 0 ) == flag )
+	{
+		return;
+	}
+	world->hitEventShapeCount += flag ? 1 : -1;
+	shape->flags = flag ? shape->flags | b3_enableHitEvents : shape->flags & ~b3_enableHitEvents;
+	b3InvalidateContactRecycling( world, shape );
+}
+
 void b3Shape_EnableHitEvents( b3ShapeId shapeId, bool flag )
 {
 	b3World* world = b3GetUnlockedWorld( shapeId.world0 );
@@ -1675,9 +1690,7 @@ void b3Shape_EnableHitEvents( b3ShapeId shapeId, bool flag )
 
 	B3_REC( world, ShapeEnableHitEvents, shapeId, flag );
 
-	b3Shape* shape = b3GetShape( world, shapeId );
-	shape->flags = flag ? shape->flags | b3_enableHitEvents : shape->flags & ~b3_enableHitEvents;
-	b3InvalidateContactRecycling( world, shape );
+	b3SetShapeHitEvents( world, b3GetShape( world, shapeId ), flag );
 }
 
 bool b3Shape_AreHitEventsEnabled( b3ShapeId shapeId )

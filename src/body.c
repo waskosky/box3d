@@ -2577,7 +2577,7 @@ void b3Body_EnableHitEvents( b3BodyId bodyId, bool flag )
 	while ( shapeId != B3_NULL_INDEX )
 	{
 		b3Shape* shape = b3Array_Get( world->shapes, shapeId );
-		shape->flags = flag ? shape->flags | b3_enableHitEvents : shape->flags & ~b3_enableHitEvents;
+		b3SetShapeHitEvents( world, shape, flag );
 		shapeId = shape->nextShapeId;
 	}
 }

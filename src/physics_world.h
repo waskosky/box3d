@@ -186,6 +186,9 @@ typedef struct b3World
 	// lets a world without compounds skip the shape type read in the pair batch.
 	int compoundShapeCount;
 
+	// Derived from live shapes, including shapes on sleeping or disabled bodies.
+	int hitEventShapeCount;
+
 	// Reference counted store of shared hull data keyed by content. Shapes hold a
 	// pointer to the hull stored in the db. Type erased to avoid leaking the verstable map
 	// type into this header.
