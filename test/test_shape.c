@@ -1429,6 +1429,43 @@ static int ShapeBuoyancyDragStabilityTest( void )
 	return 0;
 }
 
+// Each submerged fixture must not spend the entire body's stopping impulse.
+static int BodyBuoyancyDragTest( void )
+{
+	b3WorldDef def = b3DefaultWorldDef();
+	def.gravity = b3Vec3_zero;
+	b3WorldId world = b3CreateWorld( &def );
+	b3BodyDef bd = b3DefaultBodyDef();
+	bd.type = b3_dynamicBody;
+	b3BodyId body = b3CreateBody( world, &bd );
+	b3ShapeDef sd = b3DefaultShapeDef();
+	sd.density = 1.0f;
+	for ( int i = 0; i < 8; ++i )
+	{
+		b3Sphere s = { { i & 1 ? 1.0f : -1.0f, i & 2 ? 1.0f : -1.0f, i & 4 ? 1.0f : -1.0f }, 0.5f };
+		b3CreateSphereShape( body, &sd, &s );
+	}
+	float dt = 1.0f / 60.0f;
+	b3World_Step( world, dt, 1 );
+	b3Vec3 up = { 0, 1, 0 };
+	b3Vec3 current = { 2, 0, 0 };
+	b3Body_SetAwake( body, false );
+	b3Body_ApplyBuoyancyWithGravity( body, up, (b3Pos){ 0, -5, 0 }, 1000, current, 2, 2, b3Vec3_zero, true );
+	ENSURE( b3Body_IsAwake( body ) == false );
+	b3Body_ApplyBuoyancyWithGravity( body, up, (b3Pos){ 0, 5, 0 }, 1000, current, 2, 2, b3Vec3_zero, true );
+	b3World_Step( world, dt, 1 );
+	ENSURE_SMALL( b3Length( b3Sub( b3Body_GetLinearVelocity( body ), current ) ), 0.001f );
+
+	// Large rotational drag must not amplify spin or attenuate lift.
+	b3Body_SetAngularVelocity( body, (b3Vec3){ 0, 0, 5 } );
+	b3Body_ApplyBuoyancyWithGravity( body, up, (b3Pos){ 0, 5, 0 }, 1000, current, 2, 2, (b3Vec3){ 0, -0.06f, 0 }, false );
+	b3World_Step( world, dt, 1 );
+	ENSURE_SMALL( b3Length( b3Body_GetAngularVelocity( body ) ), 0.001f );
+	ENSURE_SMALL( b3Body_GetLinearVelocity( body ).y - 1.0f, 0.001f );
+	b3DestroyWorld( world );
+	return 0;
+}
+
 // Buoyancy just past full submersion must match the clipped result just short of it
 static int ShapeBuoyancyContinuityTest( void )
 {
@@ -1741,6 +1778,7 @@ int ShapeTest( void )
 	RUN_SUBTEST( SubmergedHullTest );
 	RUN_SUBTEST( ShapeApplyBuoyancyTest );
 	RUN_SUBTEST( ShapeBuoyancyDragStabilityTest );
+	RUN_SUBTEST( BodyBuoyancyDragTest );
 	RUN_SUBTEST( ShapeBuoyancyContinuityTest );
 	RUN_SUBTEST( ShapeBuoyancyRightingTest );
 	RUN_SUBTEST( ShapeSetGeometryCentroidTest );

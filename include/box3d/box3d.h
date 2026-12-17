@@ -651,6 +651,13 @@ B3_API b3Vec3 b3Body_GetWorldPointVelocity( b3BodyId bodyId, b3Pos worldPoint );
 /// @param wake Option to wake up the body
 B3_API void b3Body_ApplyForce( b3BodyId bodyId, b3Vec3 force, b3Pos point, bool wake );
 
+/// Apply a single fluid to all supported shapes with a shared drag limit.
+/// Use once per step instead of calling b3Shape_ApplyBuoyancyWithGravity on each shape.
+/// Overlapping shapes displace fluid independently. Only submerged shapes can wake the body.
+/// @see b3Shape_ApplyBuoyancyWithGravity
+B3_API void b3Body_ApplyBuoyancyWithGravity( b3BodyId bodyId, b3Vec3 waterNormal, b3Pos waterPosition, float density,
+											b3Vec3 waterVelocity, float linearDrag, float angularDrag, b3Vec3 gravity, bool wake );
+
 /// Apply a force to the center of mass. This optionally wakes up the body.
 /// The force is ignored if the body is not awake.
 /// @param bodyId The body id

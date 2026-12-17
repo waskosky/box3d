@@ -919,6 +919,12 @@ static void b3RecDispatch_BodyApplyForce( const b3RecArgs_BodyApplyForce* a, b3R
 	b3Body_ApplyForce( b3RecMakeBodyId( rdr, a->body ), a->force, a->point, a->wake );
 }
 
+static void b3RecDispatch_BodyApplyBuoyancyWithGravity( const b3RecArgs_BodyApplyBuoyancyWithGravity* a, b3RecReader* rdr )
+{
+	b3Body_ApplyBuoyancyWithGravity( b3RecMakeBodyId( rdr, a->body ), a->waterNormal, a->waterPosition, a->density,
+									a->waterVelocity, a->linearDrag, a->angularDrag, a->gravity, a->wake );
+}
+
 static void b3RecDispatch_BodyApplyForceToCenter( const b3RecArgs_BodyApplyForceToCenter* a, b3RecReader* rdr )
 {
 	b3Body_ApplyForceToCenter( b3RecMakeBodyId( rdr, a->body ), a->force, a->wake );

@@ -2700,7 +2700,16 @@ b3SubmergedVolume b3ComputeSubmergedCapsule( const b3Capsule* capsule, b3Plane p
 	return result;
 }
 
-static void b3ApplyBuoyancy( b3ShapeId shapeId, b3Vec3 waterNormal, b3Pos waterPosition, float density,
+typedef struct b3FluidDrag
+{
+	b3Vec3 force, torque;
+} b3FluidDrag;
+
+static void b3ApplySubmergedLoad( b3World* world, b3Body* body, const b3Shape* shape, b3Quat rotation, b3Plane localPlane,
+								  float density, b3Vec3 waterVelocity, float linearDrag, float angularDrag, b3Vec3 gravity,
+								  b3FluidDrag* drag );
+
+static void b3ApplyBuoyancy( b3BodyId bodyId, b3ShapeId shapeId, b3Vec3 waterNormal, b3Pos waterPosition, float density,
 							 b3Vec3 waterVelocity, float linearDrag, float angularDrag, const b3Vec3* localGravity, bool wake )
 {
 	B3_CHECK_INPUT( b3IsValidVec3( waterNormal ) && b3IsNormalized( waterNormal ) );
@@ -2710,7 +2719,8 @@ static void b3ApplyBuoyancy( b3ShapeId shapeId, b3Vec3 waterNormal, b3Pos waterP
 	B3_CHECK_INPUT( b3IsValidFloat( linearDrag ) && linearDrag >= 0.0f );
 	B3_CHECK_INPUT( b3IsValidFloat( angularDrag ) && angularDrag >= 0.0f );
 
-	b3World* world = b3GetWorld( shapeId.world0 );
+	bool wholeBody = B3_IS_NON_NULL( bodyId );
+	b3World* world = b3GetWorld( wholeBody ? bodyId.world0 : shapeId.world0 );
 
 	// Don't apply a force if there is a zero time step. This may delay the force for one time step.
 	if ( world == NULL || world->inv_dt == 0.0f )
@@ -2718,7 +2728,12 @@ static void b3ApplyBuoyancy( b3ShapeId shapeId, b3Vec3 waterNormal, b3Pos waterP
 		return;
 	}
 
-	if ( localGravity != NULL )
+	if ( wholeBody )
+	{
+		B3_REC( world, BodyApplyBuoyancyWithGravity, bodyId, waterNormal, waterPosition, density, waterVelocity,
+				linearDrag, angularDrag, *localGravity, wake );
+	}
+	else if ( localGravity != NULL )
 	{
 		B3_REC( world, ShapeApplyBuoyancyWithGravity, shapeId, waterNormal, waterPosition, density, waterVelocity,
 				linearDrag, angularDrag, *localGravity, wake );
@@ -2729,15 +2744,8 @@ static void b3ApplyBuoyancy( b3ShapeId shapeId, b3Vec3 waterNormal, b3Pos waterP
 				angularDrag, wake );
 	}
 
-	b3Shape* shape = b3GetShape( world, shapeId );
-
-	b3ShapeType shapeType = shape->type;
-	if ( shapeType != b3_sphereShape && shapeType != b3_capsuleShape && shapeType != b3_hullShape )
-	{
-		return;
-	}
-
-	b3Body* body = b3Array_Get( world->bodies, shape->bodyId );
+	const b3Shape* singleShape = wholeBody ? NULL : b3GetShape( world, shapeId );
+	b3Body* body = wholeBody ? b3GetBodyFullId( world, bodyId ) : b3Array_Get( world->bodies, singleShape->bodyId );
 
 	if ( body->type != b3_dynamicBody || body->setIndex == b3_disabledSet )
 	{
@@ -2758,6 +2766,53 @@ static void b3ApplyBuoyancy( b3ShapeId shapeId, b3Vec3 waterNormal, b3Pos waterP
 						   waterNormal.z * ( waterPosition.z - transform.p.z ) ),
 	};
 
+	b3Vec3 gravity = localGravity != NULL ? *localGravity : world->gravity;
+	if ( wholeBody && body->shapeCount == 1 )
+	{
+		singleShape = b3Array_Get( world->shapes, body->headShapeId );
+	}
+	if ( singleShape != NULL )
+	{
+		b3ApplySubmergedLoad( world, body, singleShape, transform.q, localPlane, density, waterVelocity, linearDrag,
+							  angularDrag, gravity, NULL );
+		return;
+	}
+
+	b3FluidDrag drag = { 0 };
+	for ( int i = body->headShapeId; i != B3_NULL_INDEX; )
+	{
+		const b3Shape* shape = b3Array_Get( world->shapes, i );
+		i = shape->nextShapeId;
+		b3ApplySubmergedLoad( world, body, shape, transform.q, localPlane, density, waterVelocity, linearDrag,
+							  angularDrag, gravity, &drag );
+	}
+
+	if ( body->setIndex == b3_awakeSet && ( linearDrag > 0.0f || angularDrag > 0.0f ) )
+	{
+		// As for wind, stop at the minimum kinetic energy along the combined
+		// impulse, measured in the fluid frame. Never limit buoyancy or other loads.
+		b3BodySim* sim = b3GetBodySim( world, body );
+		b3BodyState* state = b3GetBodyState( world, body );
+		float power = b3Dot( drag.force, b3Sub( waterVelocity, state->linearVelocity ) ) -
+					  b3Dot( drag.torque, state->angularVelocity );
+		float rate = sim->invMass * b3LengthSquared( drag.force ) +
+					 b3Dot( drag.torque, b3MulMV( sim->invInertiaWorld, drag.torque ) );
+		if ( power <= 0.0f )
+		{
+			return;
+		}
+		float limit = power * world->inv_dt;
+		float scale = rate > limit ? limit / rate : 1.0f;
+		sim->force = b3MulAdd( sim->force, scale, drag.force );
+		sim->torque = b3MulAdd( sim->torque, scale, drag.torque );
+	}
+}
+
+static void b3ApplySubmergedLoad( b3World* world, b3Body* body, const b3Shape* shape, b3Quat rotation, b3Plane localPlane,
+								  float density, b3Vec3 waterVelocity, float linearDrag, float angularDrag, b3Vec3 gravity,
+								  b3FluidDrag* drag )
+{
+	b3ShapeType shapeType = shape->type;
 	b3SubmergedVolume submerged;
 	switch ( shapeType )
 	{
@@ -2769,9 +2824,12 @@ static void b3ApplyBuoyancy( b3ShapeId shapeId, b3Vec3 waterNormal, b3Pos waterP
 			submerged = b3ComputeSubmergedCapsule( &shape->capsule, localPlane );
 			break;
 
-		default:
+		case b3_hullShape:
 			submerged = b3ComputeSubmergedHull( shape->hull, localPlane );
 			break;
+
+		default:
+			return;
 	}
 
 	if ( submerged.volume <= 0.0f )
@@ -2790,12 +2848,12 @@ static void b3ApplyBuoyancy( b3ShapeId shapeId, b3Vec3 waterNormal, b3Pos waterP
 	b3BodyState* state = b3GetBodyState( world, body );
 
 	float displacedMass = density * submerged.volume;
-	b3Vec3 lever = b3RotateVector( transform.q, b3Sub( submerged.center, sim->localCenter ) );
+	b3Vec3 lever = b3RotateVector( rotation, b3Sub( submerged.center, sim->localCenter ) );
 
 	// Weight of the displaced fluid acting at the center of buoyancy, the centroid of the submerged volume
 	// https://en.wikipedia.org/wiki/Archimedes%27_principle
 	// https://en.wikipedia.org/wiki/Buoyancy
-	b3Vec3 buoyancyForce = b3MulSV( -displacedMass, localGravity != NULL ? *localGravity : world->gravity );
+	b3Vec3 buoyancyForce = b3MulSV( -displacedMass, gravity );
 
 	// Linear drag scaled by displaced mass.
 	// https://en.wikipedia.org/wiki/Drag_(physics)#Low_Reynolds_numbers:_Stokes'_drag
@@ -2814,7 +2872,9 @@ static void b3ApplyBuoyancy( b3ShapeId shapeId, b3Vec3 waterNormal, b3Pos waterP
 
 	b3Vec3 dragForce = b3MulSV( linearDragCoefficient, b3Sub( waterVelocity, pointVelocity ) );
 
-	b3Vec3 force = b3Add( buoyancyForce, dragForce );
+	// Keep the shape-only API's arithmetic. In the body API accumulate the
+	// damping terms separately so the shared stability limit excludes lift.
+	b3Vec3 force = drag == NULL ? b3Add( buoyancyForce, dragForce ) : dragForce;
 	b3Vec3 torque = b3Cross( lever, force );
 
 	if ( angularDrag > 0.0f )
@@ -2849,7 +2909,7 @@ static void b3ApplyBuoyancy( b3ShapeId shapeId, b3Vec3 waterNormal, b3Pos waterP
 		{
 			// Heuristic rotational damping using the inertia of the displaced fluid.
 			b3Matrix3 submergedInertia =
-				b3MulSM( displacedMass / shapeVolume, b3RotateInertia( transform.q, unitInertia ) );
+				b3MulSM( displacedMass / shapeVolume, b3RotateInertia( rotation, unitInertia ) );
 			float angularDragCoefficient = angularDrag;
 			float inertiaBound = b3MaxAbsRowSum( submergedInertia );
 			if ( invInertiaBound > 0.0f && inertiaBound > 0.0f )
@@ -2863,21 +2923,39 @@ static void b3ApplyBuoyancy( b3ShapeId shapeId, b3Vec3 waterNormal, b3Pos waterP
 		}
 	}
 
+	if ( drag != NULL )
+	{
+		drag->force = b3Add( drag->force, force );
+		drag->torque = b3Add( drag->torque, torque );
+		force = buoyancyForce;
+		torque = b3Cross( lever, force );
+	}
+
 	sim->force = b3Add( sim->force, force );
 	sim->torque = b3Add( sim->torque, torque );
+}
+
+void b3Body_ApplyBuoyancyWithGravity( b3BodyId bodyId, b3Vec3 waterNormal, b3Pos waterPosition, float density,
+									  b3Vec3 waterVelocity, float linearDrag, float angularDrag, b3Vec3 gravity, bool wake )
+{
+	B3_CHECK_INPUT( b3IsValidVec3( gravity ) );
+	b3ApplyBuoyancy( bodyId, b3_nullShapeId, waterNormal, waterPosition, density, waterVelocity, linearDrag, angularDrag,
+					 &gravity, wake );
 }
 
 void b3Shape_ApplyBuoyancy( b3ShapeId shapeId, b3Vec3 waterNormal, b3Pos waterPosition, float density,
 							b3Vec3 waterVelocity, float linearDrag, float angularDrag, bool wake )
 {
-	b3ApplyBuoyancy( shapeId, waterNormal, waterPosition, density, waterVelocity, linearDrag, angularDrag, NULL, wake );
+	b3ApplyBuoyancy( b3_nullBodyId, shapeId, waterNormal, waterPosition, density, waterVelocity, linearDrag, angularDrag,
+					 NULL, wake );
 }
 
 void b3Shape_ApplyBuoyancyWithGravity( b3ShapeId shapeId, b3Vec3 waterNormal, b3Pos waterPosition, float density,
 									   b3Vec3 waterVelocity, float linearDrag, float angularDrag, b3Vec3 gravity, bool wake )
 {
 	B3_CHECK_INPUT( b3IsValidVec3( gravity ) );
-	b3ApplyBuoyancy( shapeId, waterNormal, waterPosition, density, waterVelocity, linearDrag, angularDrag, &gravity, wake );
+	b3ApplyBuoyancy( b3_nullBodyId, shapeId, waterNormal, waterPosition, density, waterVelocity, linearDrag, angularDrag,
+					 &gravity, wake );
 }
 
 typedef struct b3MeshImpactContext
