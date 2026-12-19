@@ -790,36 +790,6 @@ static bool b3UpdateConvexContact( b3World* world, int workerIndex, b3Contact* c
 	b3Vec3 tangentVelocityB = b3RotateVector( xfB->q, materialB->tangentVelocity );
 	contact->tangentVelocity = b3Sub( tangentVelocityA, tangentVelocityB );
 
-	if ( world->preSolveFcn && ( contact->flags & b3_simEnablePreSolveEvents ) != 0 )
-	{
-		b3ShapeId shapeIdA = { shapeA->id + 1, world->worldId, shapeA->generation };
-		b3ShapeId shapeIdB = { shapeB->id + 1, world->worldId, shapeB->generation };
-
-		// this call assumes thread safety
-		const b3Manifold* manifold = contact->manifolds;
-		b3Pos point = b3OffsetPos( xfA->p, manifold->points[0].anchorA );
-		b3Vec3 normal = manifold->normal;
-		touching = world->preSolveFcn( shapeIdA, shapeIdB, point, normal, world->preSolveContext );
-		if ( touching == false )
-		{
-			// disable contact
-			b3ResizeContactManifolds( world, contact, 0 );
-
-			// Invalidate recycling cache.
-			contact->flags &= ~b3_relativeTransformValid;
-			return false;
-		}
-	}
-
-	if ( ( shapeA->flags & b3_enableHitEvents ) || ( shapeB->flags & b3_enableHitEvents ) )
-	{
-		contact->flags |= b3_simEnableHitEvent;
-	}
-	else
-	{
-		contact->flags &= ~b3_simEnableHitEvent;
-	}
-
 	return true;
 }
 
@@ -890,15 +860,6 @@ bool b3UpdateContact( b3World* world, int workerIndex, b3Contact* contact, b3Sha
 			touching = b3ComputeMeshManifolds( world, workerIndex, contact, &childShapeA, child.materialIndices, &xfChild, shapeB,
 											   transformB, isFast, arena );
 
-			if ( touching && ( ( shapeA->flags & b3_enableHitEvents ) || ( shapeB->flags & b3_enableHitEvents ) ) )
-			{
-				contact->flags |= b3_simEnableHitEvent;
-			}
-			else
-			{
-				contact->flags &= ~b3_simEnableHitEvent;
-			}
-
 			B3_ASSERT( ( touching == true && contact->manifoldCount > 0 ) ||
 					   ( touching == false && contact->manifoldCount == 0 ) );
 		}
@@ -943,15 +904,6 @@ bool b3UpdateContact( b3World* world, int workerIndex, b3Contact* contact, b3Sha
 		// Compute mesh manifolds
 		touching = b3ComputeMeshManifolds( world, workerIndex, contact, shapeA, NULL, transformA, shapeB, transformB, isFast, arena );
 
-		if ( touching && ( ( shapeA->flags & b3_enableHitEvents ) || ( shapeB->flags & b3_enableHitEvents ) ) )
-		{
-			contact->flags |= b3_simEnableHitEvent;
-		}
-		else
-		{
-			contact->flags &= ~b3_simEnableHitEvent;
-		}
-
 		B3_ASSERT( ( touching == true && contact->manifoldCount > 0 ) || ( touching == false && contact->manifoldCount == 0 ) );
 	}
 	else
@@ -959,6 +911,31 @@ bool b3UpdateContact( b3World* world, int workerIndex, b3Contact* contact, b3Sha
 		// Convex-vs-convex
 		bool flip = false;
 		touching = b3UpdateConvexContact( world, workerIndex, contact, shapeA, transformA, shapeB, transformB, flip, arena );
+	}
+
+	// Decide once per pair after narrow-phase ordering and compound offsets
+	// have been resolved. Anchors are still relative to the body origins.
+	if ( touching && world->preSolveFcn != NULL && ( contact->flags & b3_simEnablePreSolveEvents ) != 0 )
+	{
+		b3ShapeId shapeIdA = { shapeA->id + 1, world->worldId, shapeA->generation };
+		b3ShapeId shapeIdB = { shapeB->id + 1, world->worldId, shapeB->generation };
+		const b3Manifold* manifold = contact->manifolds;
+		b3Pos point = b3OffsetPos( xfA.p, manifold->points[0].anchorA );
+		touching = world->preSolveFcn( shapeIdA, shapeIdB, point, manifold->normal, world->preSolveContext );
+		if ( touching == false )
+		{
+			b3ResizeContactManifolds( world, contact, 0 );
+			contact->flags &= ~b3_relativeTransformValid;
+		}
+	}
+
+	if ( touching && ( ( shapeA->flags | shapeB->flags ) & b3_enableHitEvents ) != 0 )
+	{
+		contact->flags |= b3_simEnableHitEvent;
+	}
+	else
+	{
+		contact->flags &= ~b3_simEnableHitEvent;
 	}
 
 	if ( touching )

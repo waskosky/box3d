@@ -1082,8 +1082,10 @@ A contact is only recycled when both bodies have recycling enabled, so disabling
 is enough.
 
 > [!note]
-> Recycled contacts skip friction and restitution updates. They also skip pre-solve
-> callbacks.
+> Recycled contacts skip friction and restitution updates. When a world has a
+> pre-solve callback, pairs with a pre-solve subscription bypass recycling so
+> the application can change its decision each step. Limit subscriptions to
+> shapes that need this additional work.
 
 Cargo resting on a rotating body can drift when its contact is recycled. See
 [Known Limitations](known_limitations.md).
@@ -1263,11 +1265,15 @@ The contact will be re-enabled each time through collision processing,
 so you will need to disable the contact every time-step. This function must be thread-safe
 and must not read from or write to the Box3D world.
 
-The pre-solve callback for Box3D receives the two shape ids, the contact point, and the contact normal:
+Enable pre-solve events on a participating shape and register a callback on the world.
+The callback receives both shape IDs, a world-space contact point and a normal
+from the first shape toward the second. The first point of the first manifold
+represents the entire contact, including mesh and heightfield contacts.
+Changing the subscription affects existing pairs on their next collision update.
 
 ```c
 bool MyPreSolve(b3ShapeId shapeIdA, b3ShapeId shapeIdB,
-                b3Vec3 point, b3Vec3 normal, void* context)
+                b3Pos point, b3Vec3 normal, void* context)
 {
     MyGame* myGame = context;
 
@@ -1281,10 +1287,12 @@ bool MyPreSolve(b3ShapeId shapeIdA, b3ShapeId shapeIdB,
 
 // Elsewhere
 b3World_SetPreSolveCallback(myWorldId, MyPreSolve, myGame);
+b3Shape_EnablePreSolveEvents(myShapeId, true);
 ```
 
-Note this currently does not work with high speed collisions, so you may see a
-pause in those situations.
+Continuous collision detection can also consult the callback at a potential
+impact, before a full manifold exists. A later collision update can call it again.
+Without a registered callback the collision proceeds normally.
 
 ## Joints
 Joints are used to constrain bodies to the world or to each other.

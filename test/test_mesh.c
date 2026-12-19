@@ -1474,6 +1474,96 @@ static int MeshTwoSidedRay( void )
 	return 0;
 }
 
+typedef struct SurfaceDecision
+{
+	b3ShapeId surface;
+	b3ShapeId visitor;
+	bool accept;
+	bool called;
+} SurfaceDecision;
+
+static bool DecideSurfaceContact( b3ShapeId a, b3ShapeId b, b3Pos point, b3Vec3 normal, void* context )
+{
+	SurfaceDecision* decision = context;
+	decision->called = B3_ID_EQUALS( a, decision->surface ) && B3_ID_EQUALS( b, decision->visitor ) &&
+					   normal.y > 0.99f && fabsf( (float)point.y ) < 0.02f;
+	return decision->accept;
+}
+
+// Reject, accept, then reject the same resting pair. The callback should
+// receive the parent shape ids and the world-space point for each decision.
+static int SurfacePreSolve( void )
+{
+	b3MeshData* mesh = b3CreateGridMesh( 4, 4, 1.0f, 0, true );
+	float heights[4] = { 0 };
+	b3HeightFieldDef def = { .heights = heights, .scale = { 4, 1, 4 }, .countX = 2, .countZ = 2,
+							 .globalMinimumHeight = -1, .globalMaximumHeight = 1 };
+	b3HeightFieldData* field = b3CreateHeightField( &def );
+
+	// The narrow phase flips a sphere child against a hull. The application
+	// still needs the original pair order and the point in world coordinates.
+	b3CompoundSphereDef child = { .sphere = { { 0.25f, -0.5f, 0.0f }, 0.5f }, .material = b3DefaultSurfaceMaterial() };
+	b3CompoundDef compoundDef = { .sphereCount = 1, .spheres = &child };
+	b3CompoundData* compound = b3CreateCompound( &compoundDef );
+
+	for ( int i = 0; i < 3; ++i )
+	{
+		b3WorldDef wd = b3DefaultWorldDef();
+		wd.gravity = b3Vec3_zero;
+		wd.enableSleep = false;
+		b3WorldId world = b3CreateWorld( &wd );
+		SurfaceDecision decision = { 0 };
+		b3World_SetPreSolveCallback( world, DecideSurfaceContact, &decision );
+
+		b3BodyDef bd = b3DefaultBodyDef();
+		b3ShapeDef sd = b3DefaultShapeDef();
+		if ( i == 0 )
+		{
+			decision.surface = b3CreateMeshShape( b3CreateBody( world, &bd ), &sd, mesh, b3Vec3_one );
+		}
+		else if ( i == 1 )
+		{
+			bd.position = (b3Pos){ -2.0f, 0.0f, -2.0f };
+			decision.surface = b3CreateHeightFieldShape( b3CreateBody( world, &bd ), &sd, field );
+		}
+		else
+		{
+			decision.surface = b3CreateBakedCompoundShape( b3CreateBody( world, &bd ), &sd, compound );
+		}
+
+		bd.type = b3_dynamicBody;
+		bd.position = (b3Pos){ 0.25f, 0.49f, 0.0f };
+		sd.enablePreSolveEvents = true;
+		b3BodyId body = b3CreateBody( world, &bd );
+		if ( i == 2 )
+		{
+			b3BoxHull box = b3MakeBoxHull( 0.5f, 0.5f, 0.5f );
+			decision.visitor = b3CreateHullShape( body, &sd, &box.base );
+		}
+		else
+		{
+			b3Sphere sphere = { b3Vec3_zero, 0.5f };
+			decision.visitor = b3CreateSphereShape( body, &sd, &sphere );
+		}
+
+		for ( int step = 0; step < 3; ++step )
+		{
+			decision.called = false;
+			decision.accept = step == 1;
+			b3World_Step( world, 1.0f / 60.0f, 4 );
+			ENSURE( decision.called );
+			b3ContactData pair;
+			ENSURE( b3Shape_GetContactData( decision.visitor, &pair, 1 ) == (int)decision.accept );
+		}
+		b3DestroyWorld( world );
+	}
+
+	b3DestroyCompound( compound );
+	b3DestroyHeightField( field );
+	b3DestroyMesh( mesh );
+	return 0;
+}
+
 int MeshTest( void )
 {
 	RUN_SUBTEST( MeshSharedEdgeRay );
@@ -1485,6 +1575,7 @@ int MeshTest( void )
 	RUN_SUBTEST( MeshClockWiseIgnored );
 	RUN_SUBTEST( MeshClockWiseStrideWeld );
 	RUN_SUBTEST( MeshCreators );
+	RUN_SUBTEST( SurfacePreSolve );
 	RUN_SUBTEST( MeshMovingPlatform );
 	RUN_SUBTEST( MeshWideHullSlide );
 	RUN_SUBTEST( MeshManyTriangles );
