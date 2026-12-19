@@ -344,6 +344,7 @@ b3World* b3GetWorldFromId( b3WorldId id );
 b3World* b3GetUnlockedWorld( int index );
 b3World* b3GetWorld( int index );
 
+void b3ClearStepScratch( b3World* world );
 void b3World_RebuildStaticTree( b3WorldId worldId );
 
 void b3ValidateConnectivity( b3World* world );

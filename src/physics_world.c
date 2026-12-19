@@ -1346,12 +1346,10 @@ static b3TaskBatch b3AdvanceStep( b3World* world )
 	}
 }
 
-static b3TaskBatch b3StartStep( b3World* world, b3WorldId worldId, float timeStep, int subStepCount,
-								bool signalSemaphores )
+// Contact slots can be recycled by a step or replaced wholesale by a replay restore.
+// End events span normal step boundaries, so only restore clears those buffers.
+void b3ClearStepScratch( b3World* world )
 {
-	// Record step inputs before simulation runs
-	B3_REC( world, Step, worldId, timeStep, subStepCount );
-
 	// Clear debug buffers
 	for ( int i = 0; i < world->workerCount; ++i )
 	{
@@ -1367,11 +1365,19 @@ static b3TaskBatch b3StartStep( b3World* world, b3WorldId worldId, float timeSte
 	b3Array_Clear( world->contactHitEvents );
 	b3Array_Clear( world->jointEvents );
 
-	// Only the broad phase creates contacts or recycles contact IDs.
 	world->editBodyId = B3_NULL_INDEX;
 	b3Array_Clear( world->editContacts );
 
 	world->profile = (b3Profile){ 0 };
+}
+
+static b3TaskBatch b3StartStep( b3World* world, b3WorldId worldId, float timeStep, int subStepCount,
+								bool signalSemaphores )
+{
+	// Record step inputs before simulation runs
+	B3_REC( world, Step, worldId, timeStep, subStepCount );
+
+	b3ClearStepScratch( world );
 
 	world->locked = true;
 

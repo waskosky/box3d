@@ -1197,6 +1197,15 @@ bool b3DeserializeIntoShell( const uint8_t* data, int size, b3World* world, b3Re
 	// Free existing per-object heap before overwriting
 	b3FreeLiveSimElements( world );
 
+	// Discard both the last frame's notifications and any exits already
+	// queued by edits between the last step and the rewind.
+	b3ClearStepScratch( world );
+	for ( int i = 0; i < 2; ++i )
+	{
+		b3Array_Clear( world->sensorEndEvents[i] );
+		b3Array_Clear( world->contactEndEvents[i] );
+	}
+
 	// 1. World scalars
 	b3DesWorldConfig( r, world );
 
@@ -1263,7 +1272,6 @@ bool b3DeserializeIntoShell( const uint8_t* data, int size, b3World* world, b3Re
 				world->bodies.data[i].userData = NULL;
 				world->bodies.data[i].bodyMoveIndex = B3_NULL_INDEX;
 			}
-			b3Array_Clear( world->bodyMoveEvents );
 		}
 	}
 

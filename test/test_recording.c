@@ -2805,8 +2805,79 @@ static int ThreadedBuoyancy( void )
 	return 0;
 }
 
+// Rewind between fixture edits and the following Step. The new timeline must
+// start with the seed's contacts and no queued exits from the abandoned frame.
+static int RestartAfterFixtureEdits( void )
+{
+	b3WorldDef wd = b3DefaultWorldDef();
+	wd.gravity = b3Vec3_zero;
+	b3WorldId world = b3CreateWorld( &wd );
+	b3BodyDef bd = b3DefaultBodyDef();
+	b3BodyId visitor = b3CreateBody( world, &bd );
+	b3BodyId base = b3CreateBody( world, &bd );
+	b3ShapeDef sd = b3DefaultShapeDef();
+	sd.enableSensorEvents = true;
+	b3Sphere trigger = { { 0.0f, 5.0f, 0.0f }, 0.4f };
+	b3CreateSphereShape( visitor, &sd, &trigger );
+	sd.isSensor = true;
+	b3ShapeId zone = b3CreateSphereShape( base, &sd, &trigger );
+
+	enum { count = 96 };
+	b3ShapeId pads[count];
+	bd.type = b3_dynamicBody;
+	sd.isSensor = false;
+	sd.enableContactEvents = true;
+	for ( int i = 0; i < count; ++i )
+	{
+		b3Sphere pad = { { 2.0f * i, 0.0f, 0.0f }, 0.5f };
+		pads[i] = b3CreateSphereShape( base, &sd, &pad );
+		bd.position = (b3Pos){ pad.center.x, 0.99f, 0.0f };
+		b3Sphere ball = { b3Vec3_zero, 0.5f };
+		b3CreateSphereShape( b3CreateBody( world, &bd ), &sd, &ball );
+	}
+	b3World_Step( world, 1.0f / 60.0f, 4 );
+	ENSURE( b3World_GetSensorEvents( world ).beginCount == 1 );
+	ENSURE( b3World_GetCounters( world ).contactCount == count );
+
+	b3Recording* rec = b3CreateRecording( 0 );
+	b3World_StartRecording( world, rec );
+	b3DestroyShape( pads[0], false );
+	b3DestroyShape( pads[1], false );
+	b3DestroyShape( zone, false );
+	b3CreateBody( world, &bd ); // Give SubStepFrame a creation pose to stop at.
+	b3World_Step( world, 1.0f / 60.0f, 4 );
+	b3World_StopRecording( world );
+	b3DestroyWorld( world );
+
+	b3RecPlayer* player = b3CreatePlayer( b3Recording_GetData( rec ), b3Recording_GetSize( rec ), 1 );
+	ENSURE( player != NULL );
+	b3WorldId replay = b3RecPlayer_GetWorldId( player );
+	for ( int i = 0; i < 2; ++i )
+	{
+		ENSURE( b3World_GetCounters( replay ).contactCount == count );
+		b3RecPlayer_SubStepFrame( player );
+		ENSURE( b3RecPlayer_IsAtPreStep( player ) );
+		ENSURE( b3World_GetCounters( replay ).contactCount == count - 2 );
+		if ( i == 0 )
+		{
+			b3RecPlayer_Restart( player );
+		}
+	}
+	ENSURE( b3RecPlayer_StepFrame( player ) );
+	ENSURE( !b3RecPlayer_HasDiverged( player ) );
+	ENSURE( b3World_GetContactEvents( replay ).endCount == 2 );
+	ENSURE( b3World_GetSensorEvents( replay ).endCount == 1 );
+	b3RecPlayer_Restart( player );
+	ENSURE( b3World_GetContactEvents( replay ).endCount == 0 );
+	ENSURE( b3World_GetSensorEvents( replay ).endCount == 0 );
+	b3DestroyPlayer( player );
+	b3DestroyRecording( rec );
+	return 0;
+}
+
 int RecordingTest( void )
 {
+	RUN_SUBTEST( RestartAfterFixtureEdits );
 	RUN_SUBTEST( SleepAfterRestore );
 	RUN_SUBTEST( GeometryHashCollision );
 	RUN_SUBTEST( ShapeNameReplay );
