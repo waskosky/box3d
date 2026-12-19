@@ -1421,17 +1421,21 @@ static int TestPartialShapeEdits( void )
 	b3World_Step( worldId, 1.0f / 60.0f, 4 );
 	ENSURE( b3Body_GetContactCapacity( base ) == count );
 
+	b3ContactData pair;
 	for ( int i = 0; i < count; i += 4 )
 	{
+		ENSURE( b3Shape_GetContactData( pads[i], &pair, 1 ) == 1 );
 		b3Sphere pad = { { 2.0f * i, 0.0f, 0.0f }, 0.51f };
 		b3Shape_SetSphere( pads[i], &pad );
 	}
 	for ( int i = 0; i < count; ++i )
 	{
 		ENSURE( b3Body_GetContactCapacity( balls[i] ) == ( i % 4 != 0 ) );
+		ENSURE( b3Shape_GetContactData( pads[i], &pair, 1 ) == ( i % 4 != 0 ) );
 	}
 	// A different operation can remove an indexed pair before the pad itself is removed.
 	b3DestroyBody( balls[1] );
+	ENSURE( b3Shape_GetContactData( pads[1], &pair, 1 ) == 0 );
 	b3DestroyShape( pads[1], false );
 	ENSURE( b3Body_GetContactCapacity( base ) == count - count / 4 - 1 );
 	b3World_Step( worldId, 1.0f / 60.0f, 4 );
@@ -1442,6 +1446,35 @@ static int TestPartialShapeEdits( void )
 		ENSURE( b3Body_GetContactCapacity( balls[i] ) == 0 );
 	}
 	ENSURE( b3Body_GetContactCapacity( base ) == count - count / 4 - 1 );
+
+	// Touch pad 3 from below as well. A capped query must still return the
+	// same first pair after material changes build the index.
+	bodyDef.position = (b3Pos){ 6.0f, -0.99f, 0.0f };
+	b3Sphere ball = { b3Vec3_zero, 0.5f };
+	b3ShapeId lower = b3CreateSphereShape( b3CreateBody( worldId, &bodyDef ), &def, &ball );
+	b3World_Step( worldId, 1.0f / 60.0f, 4 );
+	b3World* world = b3GetWorldFromId( worldId );
+	b3ContactData before[2], after[2];
+	ENSURE( b3Shape_GetContactData( pads[3], before, 2 ) == 2 );
+	ENSURE( b3Shape_GetContactData( pads[3], &pair, 1 ) == 1 );
+	ENSURE( world->editContacts.count == 0 );
+	b3Shape_SetFriction( pads[2], 0.25f );
+	ENSURE( world->editContacts.count == 0 );
+	b3Shape_SetFriction( pads[3], 0.25f );
+	ENSURE( world->editContacts.count == b3Body_GetContactCapacity( base ) );
+	ENSURE( b3Shape_GetContactData( lower, &pair, 1 ) == 1 );
+	ENSURE( world->editContacts.count != 0 );
+	ENSURE( b3Shape_GetContactData( pads[3], &pair, 1 ) == 1 );
+	ENSURE( B3_ID_EQUALS( before[0].contactId, pair.contactId ) );
+	ENSURE( b3Shape_GetContactData( pads[3], after, 2 ) == 2 );
+	ENSURE( B3_ID_EQUALS( before[0].contactId, after[0].contactId ) );
+	ENSURE( B3_ID_EQUALS( before[1].contactId, after[1].contactId ) );
+
+	b3Filter reject = def.filter;
+	reject.maskBits = 0;
+	b3Shape_SetFilter( pads[3], reject, true );
+	ENSURE( b3Shape_GetContactData( pads[3], &pair, 1 ) == 0 );
+	ENSURE( b3Shape_GetContactData( pads[2], &pair, 1 ) == 1 );
 	b3DestroyWorld( worldId );
 	return 0;
 }

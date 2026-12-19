@@ -480,7 +480,9 @@ b3ShapeId b3CreateBakedCompoundShape( b3BodyId bodyId, b3ShapeDef* def, const b3
 	return shapeId;
 }
 
-static void b3DestroyShapeContacts( b3World* world, b3Body* body, int shapeId, bool wakeBodies )
+enum { b3_editContactThreshold = 64 };
+
+static void b3PrepareShapeEdit( b3World* world, const b3Body* body )
 {
 	// Keep single edits and small bodies allocation-free. Only index a second edit on a busy body.
 	bool sameBody = world->editBodyId == body->id;
@@ -490,22 +492,8 @@ static void b3DestroyShapeContacts( b3World* world, b3Body* body, int shapeId, b
 		b3Array_Clear( world->editContacts );
 	}
 
-	if ( !sameBody || body->contactCount < 64 || body->shapeCount <= 1 )
+	if ( !sameBody || body->contactCount < b3_editContactThreshold || body->shapeCount <= 1 )
 	{
-		int contactKey = body->headContactKey;
-		while ( contactKey != B3_NULL_INDEX )
-		{
-			int contactId = contactKey >> 1;
-			int edgeIndex = contactKey & 1;
-
-			b3Contact* contact = b3Array_Get( world->contacts, contactId );
-			contactKey = contact->edges[edgeIndex].nextKey;
-
-			if ( contact->shapeIdA == shapeId || contact->shapeIdB == shapeId )
-			{
-				b3DestroyContact( world, contact, wakeBodies );
-			}
-		}
 		return;
 	}
 
@@ -536,17 +524,77 @@ static void b3DestroyShapeContacts( b3World* world, b3Body* body, int shapeId, b
 			entries[bucket].head = i;
 		}
 	}
+}
 
-	const b3EditContact* entries = world->editContacts.data;
-	int bucket = (int)( b3KeyHash( (uint64_t)shapeId ) % (uint32_t)world->editContacts.count );
-	for ( int i = entries[bucket].head; i != B3_NULL_INDEX; i = entries[i].next )
+// A query may borrow the current index but never builds or replaces it. Keep
+// the list path for small bodies and for filters that visit every contact.
+typedef struct b3ShapeContactIterator
+{
+	const b3EditContact* entries;
+	int next;
+	int shapeId;
+} b3ShapeContactIterator;
+
+static b3ShapeContactIterator b3BeginShapeContacts( const b3World* world, const b3Body* body, int shapeId )
+{
+	if ( shapeId != B3_NULL_INDEX && world->editBodyId == body->id && world->editContacts.count > 0 &&
+		 body->contactCount >= b3_editContactThreshold )
 	{
-		int key = entries[i].key;
-		b3Contact* contact = b3Array_Get( world->contacts, key >> 1 );
-		if ( contact->contactId != B3_NULL_INDEX && ( ( key & 1 ) == 0 ? contact->shapeIdA : contact->shapeIdB ) == shapeId )
+		const b3EditContact* entries = world->editContacts.data;
+		int bucket = (int)( b3KeyHash( (uint64_t)shapeId ) % (uint32_t)world->editContacts.count );
+		return (b3ShapeContactIterator){ entries, entries[bucket].head, shapeId };
+	}
+	return (b3ShapeContactIterator){ NULL, body->headContactKey, shapeId };
+}
+
+static b3ShapeContactIterator b3BeginShapeEdit( b3World* world, const b3Body* body, int shapeId )
+{
+	if ( shapeId != B3_NULL_INDEX )
+	{
+		b3PrepareShapeEdit( world, body );
+	}
+	return b3BeginShapeContacts( world, body, shapeId );
+}
+
+// Advance before returning the contact so the caller can remove it. A
+// previously removed pair can still have a bucket entry until the next step.
+static inline b3Contact* b3NextShapeContact( b3World* world, b3ShapeContactIterator* it )
+{
+	while ( it->next != B3_NULL_INDEX )
+	{
+		int key = it->next;
+		b3Contact* contact;
+		if ( it->entries != NULL )
 		{
-			b3DestroyContact( world, contact, wakeBodies );
+			const b3EditContact* entry = it->entries + it->next;
+			it->next = entry->next;
+			key = entry->key;
+			contact = b3Array_Get( world->contacts, key >> 1 );
+			if ( contact->contactId == B3_NULL_INDEX )
+			{
+				continue;
+			}
 		}
+		else
+		{
+			contact = b3Array_Get( world->contacts, key >> 1 );
+			it->next = contact->edges[key & 1].nextKey;
+		}
+		if ( it->shapeId == B3_NULL_INDEX || ( ( key & 1 ) == 0 ? contact->shapeIdA : contact->shapeIdB ) == it->shapeId )
+		{
+			return contact;
+		}
+	}
+	return NULL;
+}
+
+static void b3DestroyShapeContacts( b3World* world, b3Body* body, int shapeId, bool wakeBodies )
+{
+	b3ShapeContactIterator it = b3BeginShapeEdit( world, body, shapeId );
+	b3Contact* contact;
+	while ( ( contact = b3NextShapeContact( world, &it ) ) != NULL )
+	{
+		b3DestroyContact( world, contact, wakeBodies );
 	}
 }
 
@@ -1324,19 +1372,11 @@ float b3Shape_GetDensity( b3ShapeId shapeId )
 static void b3InvalidateContactRecycling( b3World* world, b3Shape* shape )
 {
 	b3Body* body = b3Array_Get( world->bodies, shape->bodyId );
-	int edgeKey = body->headContactKey;
-	while ( edgeKey != B3_NULL_INDEX )
+	b3ShapeContactIterator it = b3BeginShapeEdit( world, body, shape->id );
+	b3Contact* contact;
+	while ( ( contact = b3NextShapeContact( world, &it ) ) != NULL )
 	{
-		int contactId = edgeKey >> 1;
-		int edgeIndex = edgeKey & 1;
-
-		b3Contact* contact = b3Array_Get( world->contacts, contactId );
-		if ( contact->shapeIdA == shape->id || contact->shapeIdB == shape->id )
-		{
-			contact->flags &= ~b3_relativeTransformValid;
-		}
-
-		edgeKey = contact->edges[edgeIndex].nextKey;
+		contact->flags &= ~b3_relativeTransformValid;
 	}
 }
 
@@ -1543,18 +1583,12 @@ static void b3UpdateProxyFilter( b3World* world, b3Shape* shape, b3Filter filter
 static void b3RemoveRejectedContacts( b3World* world, b3Body* body, int shapeId, b3Filter filter )
 {
 	bool hasFilterCallback = world->customFilterFcn != NULL;
-	int key = body->headContactKey;
-	while ( key != B3_NULL_INDEX )
+	b3ShapeContactIterator it = b3BeginShapeEdit( world, body, shapeId );
+	b3Contact* contact;
+	while ( ( contact = b3NextShapeContact( world, &it ) ) != NULL )
 	{
-		b3Contact* contact = b3Array_Get( world->contacts, key >> 1 );
-		int edge = key & 1;
-		key = contact->edges[edge].nextKey;
-
+		int edge = contact->edges[0].bodyId == body->id ? 0 : 1;
 		int attachedId = edge == 0 ? contact->shapeIdA : contact->shapeIdB;
-		if ( shapeId != B3_NULL_INDEX && attachedId != shapeId )
-		{
-			continue;
-		}
 		const b3Shape* attached = b3Array_Get( world->shapes, attachedId );
 		if ( shapeId == B3_NULL_INDEX && b3FiltersEqual( attached->filter, filter ) )
 		{
@@ -1990,18 +2024,12 @@ int b3Shape_GetContactData( b3ShapeId shapeId, b3ContactData* contactData, int c
 	}
 
 	b3Body* body = b3Array_Get( world->bodies, shape->bodyId );
-	int contactKey = body->headContactKey;
+	b3ShapeContactIterator it = b3BeginShapeContacts( world, body, shape->id );
 	int index = 0;
-	while ( contactKey != B3_NULL_INDEX && index < capacity )
+	b3Contact* contact;
+	while ( index < capacity && ( contact = b3NextShapeContact( world, &it ) ) != NULL )
 	{
-		int contactId = contactKey >> 1;
-		int edgeIndex = contactKey & 1;
-
-		b3Contact* contact = b3Array_Get( world->contacts, contactId );
-
-		// Does contact involve this shape and is it touching?
-		if ( ( contact->shapeIdA == shapeId.index1 - 1 || contact->shapeIdB == shapeId.index1 - 1 ) &&
-			 ( contact->flags & b3_contactTouchingFlag ) != 0 )
+		if ( ( contact->flags & b3_contactTouchingFlag ) != 0 )
 		{
 			b3Shape* shapeA = world->shapes.data + contact->shapeIdA;
 			b3Shape* shapeB = world->shapes.data + contact->shapeIdB;
@@ -2013,8 +2041,6 @@ int b3Shape_GetContactData( b3ShapeId shapeId, b3ContactData* contactData, int c
 			contactData[index].manifoldCount = contact->manifoldCount;
 			index += 1;
 		}
-
-		contactKey = contact->edges[edgeIndex].nextKey;
 	}
 
 	B3_ASSERT( index <= capacity );
