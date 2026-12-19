@@ -43,7 +43,7 @@
 	{                                                                                                                            \
 		if ( ( C ) == false )                                                                                                    \
 		{                                                                                                                        \
-			printf( "condition false: " #C "\n" );                                                                               \
+			printf( "condition false: %s\n", #C );                                                                               \
 			return 1;                                                                                                            \
 		}                                                                                                                        \
 	}                                                                                                                            \
@@ -54,7 +54,7 @@
 	{                                                                                                                            \
 		if ( ( C ) < -( tol ) || ( tol ) < ( C ) )                                                                               \
 		{                                                                                                                        \
-			printf( "condition false: abs(" #C ") < %g\n", tol );                                                                \
+			printf( "condition false: abs(%s) < %g\n", #C, (double)( tol ) );                                                    \
 			return 1;                                                                                                            \
 		}                                                                                                                        \
 	}                                                                                                                            \
