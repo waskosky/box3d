@@ -244,9 +244,58 @@ static int clipped_state_case( bool bullet )
 	return failed;
 }
 
+static bool filter_impact( b3ShapeId a, b3ShapeId b, b3Pos point, b3Vec3 normal, void* context )
+{
+	(void)a;
+	(void)b;
+	(void)point;
+	(void)normal;
+	return *(const bool*)context;
+}
+
+// Enabling events on a bullet is independent of installing the optional
+// world callback. Only an explicit rejection should let it cross the plate.
+static int pre_solve_case( bool install, bool accept )
+{
+	b3WorldDef wd = b3DefaultWorldDef();
+	wd.gravity = b3Vec3_zero;
+	b3WorldId world = b3CreateWorld( &wd );
+	if ( install )
+	{
+		b3World_SetPreSolveCallback( world, filter_impact, &accept );
+	}
+	b3BodyDef bd = b3DefaultBodyDef();
+	bd.position.y = -0.5f;
+	b3ShapeDef sd = b3DefaultShapeDef();
+	b3BoxHull plate = b3MakeBoxHull( 5.0f, 0.5f, 5.0f );
+	b3CreateHullShape( b3CreateBody( world, &bd ), &sd, &plate.base );
+
+	bd.type = b3_dynamicBody;
+	bd.position.y = 2.0f;
+	bd.isBullet = true;
+	bd.linearVelocity.y = -180.0f;
+	b3BodyId body = b3CreateBody( world, &bd );
+	sd.enablePreSolveEvents = true;
+	b3Sphere sphere = { b3Vec3_zero, 0.5f };
+	b3CreateSphereShape( body, &sd, &sphere );
+	b3World_Step( world, 1.0f / 60.0f, 4 );
+
+	float y = (float)b3Body_GetPosition( body ).y;
+	float expected = install && !accept ? -1.0f : 0.5f;
+	int failed = !( fabsf( y - expected ) < 0.01f );
+	if ( failed )
+		printf( "FAIL pre-solve install=%d accept=%d y=%g\n", install, accept, (double)y );
+	b3DestroyWorld( world );
+	return failed;
+}
+
 int CCDResponseTest( void )
 {
 	int failures = 0, cases = 0;
+	failures += pre_solve_case( false, false );
+	failures += pre_solve_case( true, false );
+	failures += pre_solve_case( true, true );
+	cases += 3;
 	failures += clipped_state_case( false );
 	failures += clipped_state_case( true );
 	cases += 2;
