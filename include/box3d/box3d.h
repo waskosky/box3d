@@ -1064,7 +1064,8 @@ B3_API void b3Shape_EnableSensorEvents( b3ShapeId shapeId, bool flag );
 B3_API bool b3Shape_AreSensorEventsEnabled( b3ShapeId shapeId );
 
 /// Enable contact events for this shape. Only applies to kinematic and dynamic bodies. Ignored for
-/// sensors.
+/// sensors. Existing pairs use the new setting for future transitions. No begin or end event
+/// is emitted by changing the setting itself.
 /// @see b3ShapeDef::enableContactEvents
 B3_API void b3Shape_EnableContactEvents( b3ShapeId shapeId, bool flag );
 
@@ -1073,6 +1074,7 @@ B3_API bool b3Shape_AreContactEventsEnabled( b3ShapeId shapeId );
 
 /// Enable pre-solve contact events for this shape. Only applies to dynamic bodies. These are
 /// expensive and must be carefully handled due to multithreading. Ignored for sensors.
+/// Existing pairs use the new setting the next time they are processed.
 /// @see b3PreSolveFcn
 B3_API void b3Shape_EnablePreSolveEvents( b3ShapeId shapeId, bool flag );
 

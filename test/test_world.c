@@ -1285,6 +1285,72 @@ static int PreSolveRejectRecycleTest( void )
 	return 0;
 }
 
+// A resting pair can change its subscriptions or callback decision without
+// moving. Only real touching transitions should produce begin/end events.
+static int LiveContactEventsTest( void )
+{
+	b3WorldDef worldDef = b3DefaultWorldDef();
+	worldDef.gravity = b3Vec3_zero;
+	worldDef.enableSleep = false;
+	b3WorldId worldId = b3CreateWorld( &worldDef );
+	bool reject = false;
+	b3World_SetPreSolveCallback( worldId, PreSolveReject, &reject );
+
+	b3BodyDef bodyDef = b3DefaultBodyDef();
+	bodyDef.type = b3_dynamicBody;
+	b3ShapeDef shapeDef = b3DefaultShapeDef();
+	b3Sphere sphere = { b3Vec3_zero, 0.5f };
+	b3ShapeId a = b3CreateSphereShape( b3CreateBody( worldId, &bodyDef ), &shapeDef, &sphere );
+	bodyDef.position.y = 1.0f;
+	b3ShapeId b = b3CreateSphereShape( b3CreateBody( worldId, &bodyDef ), &shapeDef, &sphere );
+
+	const float dt = 1.0f / 60.0f;
+	b3World_Step( worldId, dt, 4 );
+	b3World_Step( worldId, dt, 4 );
+	ENSURE( b3World_GetCounters( worldId ).recycledContactCount == 1 );
+	b3ContactData pair;
+	ENSURE( b3Shape_GetContactData( a, &pair, 1 ) == 1 );
+	b3ContactId original = pair.contactId;
+
+	b3Shape_EnableContactEvents( a, true );
+	b3Shape_EnablePreSolveEvents( a, true );
+	reject = true;
+	b3World_Step( worldId, dt, 4 );
+	ENSURE( b3Shape_GetContactData( a, &pair, 1 ) == 0 );
+	ENSURE( b3World_GetContactEvents( worldId ).endCount == 1 );
+	ENSURE( b3World_GetContactEvents( worldId ).beginCount == 0 );
+
+	reject = false;
+	b3World_Step( worldId, dt, 4 );
+	ENSURE( b3World_GetContactEvents( worldId ).beginCount == 1 );
+	ENSURE( b3Shape_GetContactData( a, &pair, 1 ) == 1 );
+	ENSURE( B3_ID_EQUALS( original, pair.contactId ) );
+
+	// Either endpoint keeps the subscription. An accepted decision cannot
+	// be cached once the application changes its mind.
+	b3Shape_EnableContactEvents( b, true );
+	b3Shape_EnablePreSolveEvents( b, true );
+	b3Shape_EnableContactEvents( a, false );
+	b3Shape_EnablePreSolveEvents( a, false );
+	b3World_Step( worldId, dt, 4 );
+	ENSURE( b3World_GetContactEvents( worldId ).beginCount == 0 );
+	reject = true;
+	b3World_Step( worldId, dt, 4 );
+	ENSURE( b3World_GetContactEvents( worldId ).endCount == 1 );
+	ENSURE( b3Shape_GetContactData( b, &pair, 1 ) == 0 );
+
+	b3Shape_EnableContactEvents( b, false );
+	b3Shape_EnablePreSolveEvents( b, false );
+	b3World_Step( worldId, dt, 4 );
+	ENSURE( b3Shape_GetContactData( b, &pair, 1 ) == 1 );
+	ENSURE( b3World_GetContactEvents( worldId ).beginCount == 0 );
+	b3World_Step( worldId, dt, 4 );
+	ENSURE( b3World_GetCounters( worldId ).recycledContactCount == 1 );
+
+	b3DestroyWorld( worldId );
+	return 0;
+}
+
 static int CountRecycledResting( bool enableSpeculative )
 {
 	b3WorldDef worldDef = b3DefaultWorldDef();
@@ -2409,6 +2475,7 @@ int WorldTest( void )
 	RUN_SUBTEST( EnableContactRecyclingTest );
 	RUN_SUBTEST( RecycledSphereApproachTest );
 	RUN_SUBTEST( PreSolveRejectRecycleTest );
+	RUN_SUBTEST( LiveContactEventsTest );
 	RUN_SUBTEST( SpeculativeOffRecycleTest );
 	RUN_SUBTEST( TestSetWorkerCount );
 	RUN_SUBTEST( TestHullDatabase );

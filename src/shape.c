@@ -1706,6 +1706,33 @@ bool b3Shape_AreSensorEventsEnabled( b3ShapeId shapeId )
 	return shape->flags & b3_enableSensorEvents;
 }
 
+// A pair subscribes if either endpoint requests the event. Update the
+// existing pairs in place so toggling a flag doesn't generate transitions.
+static void b3SetShapeEventFlag( b3World* world, b3Shape* shape, uint8_t shapeFlag, uint32_t contactFlag, bool flag )
+{
+	if ( ( ( shape->flags & shapeFlag ) != 0 ) == flag )
+	{
+		return;
+	}
+
+	shape->flags = flag ? shape->flags | shapeFlag : shape->flags & ~shapeFlag;
+	const b3Body* body = b3Array_Get( world->bodies, shape->bodyId );
+	b3ShapeContactIterator it = b3BeginShapeEdit( world, body, shape->id );
+	b3Contact* contact;
+	while ( ( contact = b3NextShapeContact( world, &it ) ) != NULL )
+	{
+		int otherId = contact->shapeIdA == shape->id ? contact->shapeIdB : contact->shapeIdA;
+		if ( flag || ( b3Array_Get( world->shapes, otherId )->flags & shapeFlag ) != 0 )
+		{
+			contact->flags |= contactFlag;
+		}
+		else
+		{
+			contact->flags &= ~contactFlag;
+		}
+	}
+}
+
 void b3Shape_EnableContactEvents( b3ShapeId shapeId, bool flag )
 {
 	b3World* world = b3GetUnlockedWorld( shapeId.world0 );
@@ -1717,7 +1744,7 @@ void b3Shape_EnableContactEvents( b3ShapeId shapeId, bool flag )
 	B3_REC( world, ShapeEnableContactEvents, shapeId, flag );
 
 	b3Shape* shape = b3GetShape( world, shapeId );
-	shape->flags = flag ? shape->flags | b3_enableContactEvents : shape->flags & ~b3_enableContactEvents;
+	b3SetShapeEventFlag( world, shape, b3_enableContactEvents, b3_contactEnableContactEvents, flag );
 }
 
 bool b3Shape_AreContactEventsEnabled( b3ShapeId shapeId )
@@ -1738,7 +1765,7 @@ void b3Shape_EnablePreSolveEvents( b3ShapeId shapeId, bool flag )
 	B3_REC( world, ShapeEnablePreSolveEvents, shapeId, flag );
 
 	b3Shape* shape = b3GetShape( world, shapeId );
-	shape->flags = flag ? shape->flags | b3_enablePreSolveEvents : shape->flags & ~b3_enablePreSolveEvents;
+	b3SetShapeEventFlag( world, shape, b3_enablePreSolveEvents, b3_simEnablePreSolveEvents, flag );
 }
 
 bool b3Shape_ArePreSolveEventsEnabled( b3ShapeId shapeId )

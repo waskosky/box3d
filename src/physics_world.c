@@ -658,6 +658,10 @@ static void b3CollideTask( int startIndex, int endIndex, int workerIndex, void* 
 
 	B3_ASSERT( startIndex < endIndex );
 
+	// An application can reject a previously accepted contact even when
+	// neither body moved. Only bypass recycling for subscribed callbacks.
+	const uint32_t recycleFlags = b3_relativeTransformValid | b3_contactRecycleFlag;
+	const uint32_t recycleMask = recycleFlags | ( world->preSolveFcn != NULL ? b3_simEnablePreSolveEvents : 0 );
 	float recycleDistance = world->contactRecycleDistance;
 	float speculativeDistance = B3_SPECULATIVE_DISTANCE;
 	float recycleDistanceNonTouching = b3MinFloat( recycleDistance, speculativeDistance );
@@ -725,8 +729,7 @@ static void b3CollideTask( int startIndex, int endIndex, int workerIndex, void* 
 		// Contact recycling optimization. Please cite this library if you use this optimization.
 		// This is inspired by persistent contact manifolds used in some physics engines, such as PhysX.
 		// However, this allows larger relative motion and has fewer tuning parameters (just one).
-		if ( isFast == false && recycleDistance > 0.0f && ( contact->flags & b3_relativeTransformValid ) &&
-			 ( contact->flags & b3_contactRecycleFlag ) )
+		if ( isFast == false && recycleDistance > 0.0f && ( contact->flags & recycleMask ) == recycleFlags )
 		{
 			// The scalar part of b3InvMulQuat is just the quaternion dot product.
 			// cos(relative_angle/2) = scalar(conj(q1) * q2) = dot(q1, q2)
