@@ -118,6 +118,8 @@ B3_REC_OP( 0x62, BodyApplyBuoyancyWithGravity, RET_NONE,
 		   ARG( BODYID, body ) ARG( VEC3, waterNormal ) ARG( POSITION, waterPosition ) ARG( F32, density )
 			   ARG( VEC3, waterVelocity ) ARG( F32, linearDrag ) ARG( F32, angularDrag ) ARG( VEC3, gravity ) ARG( BOOL, wake ) )
 
+B3_REC_OP( 0x63, ShapeSetSensorVisitorOnly, RET_NONE, ARG( SHAPEID, shape ) ARG( BOOL, flag ) )
+
 // Joint create and destroy
 B3_REC_OP( 0x90, CreateParallelJoint, RET_JOINTID, ARG( WORLDID, world ) ARG( PARALLELJOINTDEF, def ) )
 B3_REC_OP( 0x91, CreateDistanceJoint, RET_JOINTID, ARG( WORLDID, world ) ARG( DISTANCEJOINTDEF, def ) )

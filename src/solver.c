@@ -348,9 +348,9 @@ static bool b3ContinuousQueryCallback( int proxyId, uint64_t userData, void* con
 		return true;
 	}
 
-	// Skip sensors unless both shapes want sensor events
+	// The swept shape can visit only sensors that collect overlaps.
 	bool isSensor = shape->sensorIndex != B3_NULL_INDEX;
-	if ( isSensor && ( ( shape->flags & b3_enableSensorEvents ) == 0 || ( fastShape->flags & b3_enableSensorEvents ) == 0 ) )
+	if ( isSensor && ( !b3SensorDetectsVisitors( shape ) || ( fastShape->flags & b3_enableSensorEvents ) == 0 ) )
 	{
 		return true;
 	}

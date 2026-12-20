@@ -1706,6 +1706,31 @@ bool b3Shape_AreSensorEventsEnabled( b3ShapeId shapeId )
 	return shape->flags & b3_enableSensorEvents;
 }
 
+void b3Shape_SetSensorVisitorOnly( b3ShapeId shapeId, bool flag )
+{
+	b3World* world = b3GetUnlockedWorld( shapeId.world0 );
+	if ( world == NULL )
+	{
+		return;
+	}
+
+	b3Shape* shape = b3GetShape( world, shapeId );
+	if ( shape->sensorIndex == B3_NULL_INDEX || ( ( shape->flags & b3_sensorVisitorOnly ) != 0 ) == flag )
+	{
+		return;
+	}
+
+	B3_REC( world, ShapeSetSensorVisitorOnly, shapeId, flag );
+	shape->flags = flag ? shape->flags | b3_sensorVisitorOnly : shape->flags & ~b3_sensorVisitorOnly;
+}
+
+bool b3Shape_IsSensorVisitorOnly( b3ShapeId shapeId )
+{
+	b3World* world = b3GetWorld( shapeId.world0 );
+	b3Shape* shape = b3GetShape( world, shapeId );
+	return ( shape->flags & b3_sensorVisitorOnly ) != 0;
+}
+
 // A pair subscribes if either endpoint requests the event. Update the
 // existing pairs in place so toggling a flag doesn't generate transitions.
 static void b3SetShapeEventFlag( b3World* world, b3Shape* shape, uint8_t shapeFlag, uint32_t contactFlag, bool flag )

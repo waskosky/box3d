@@ -22,6 +22,7 @@ typedef enum b3ShapeFlags
 	b3_enablePreSolveEvents = 0x10,
 	// 0x20 is free, it was the enlarged AABB flag before the broad-phase marked the tree
 	b3_enableSpeculative = 0x40,
+	b3_sensorVisitorOnly = 0x80,
 } b3ShapeFlags;
 
 typedef struct b3Shape
@@ -65,6 +66,12 @@ typedef struct b3Shape
 	};
 
 } b3Shape;
+
+// A visitor-only sensor is still visible to other sensors that search for it.
+static inline bool b3SensorDetectsVisitors( const b3Shape* shape )
+{
+	return ( shape->flags & ( b3_enableSensorEvents | b3_sensorVisitorOnly ) ) == b3_enableSensorEvents;
+}
 
 // A single material shape keeps its material inline. Multi material meshes and compounds own a heap
 // array. Reach the materials the same way for both: a single material shape presents its inline

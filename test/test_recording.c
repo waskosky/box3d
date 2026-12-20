@@ -2875,9 +2875,49 @@ static int RestartAfterFixtureEdits( void )
 	return 0;
 }
 
+static int ReplaySensorVisitorOnly( void )
+{
+	b3WorldDef wd = b3DefaultWorldDef();
+	b3WorldId world = b3CreateWorld( &wd );
+	b3BodyDef bd = b3DefaultBodyDef();
+	b3ShapeDef sd = b3DefaultShapeDef();
+	sd.enableSensorEvents = true;
+	b3Sphere sphere = { b3Vec3_zero, 0.5f };
+	b3CreateSphereShape( b3CreateBody( world, &bd ), &sd, &sphere );
+	sd.isSensor = true;
+	b3ShapeId sensor = b3CreateSphereShape( b3CreateBody( world, &bd ), &sd, &sphere );
+	b3Shape_SetSensorVisitorOnly( sensor, true );
+
+	// The initial snapshot and both directions of the recorded edit must survive replay.
+	b3Recording* rec = b3CreateRecording( 0 );
+	b3World_StartRecording( world, rec );
+	b3World_Step( world, 1.0f / 60.0f, 4 );
+	b3Shape_SetSensorVisitorOnly( sensor, false );
+	b3World_Step( world, 1.0f / 60.0f, 4 );
+	b3Shape_SetSensorVisitorOnly( sensor, true );
+	b3World_Step( world, 1.0f / 60.0f, 4 );
+	b3World_StopRecording( world );
+	b3DestroyWorld( world );
+
+	b3RecPlayer* player = b3CreatePlayer( b3Recording_GetData( rec ), b3Recording_GetSize( rec ), 1 );
+	ENSURE( player != NULL );
+	b3WorldId replay = b3RecPlayer_GetWorldId( player );
+	ENSURE( b3RecPlayer_StepFrame( player ) );
+	ENSURE( b3World_GetSensorEvents( replay ).beginCount == 0 );
+	ENSURE( b3RecPlayer_StepFrame( player ) );
+	ENSURE( b3World_GetSensorEvents( replay ).beginCount == 1 );
+	ENSURE( b3RecPlayer_StepFrame( player ) );
+	ENSURE( b3World_GetSensorEvents( replay ).endCount == 1 );
+	ENSURE( !b3RecPlayer_HasDiverged( player ) );
+	b3DestroyPlayer( player );
+	b3DestroyRecording( rec );
+	return 0;
+}
+
 int RecordingTest( void )
 {
 	RUN_SUBTEST( RestartAfterFixtureEdits );
+	RUN_SUBTEST( ReplaySensorVisitorOnly );
 	RUN_SUBTEST( SleepAfterRestore );
 	RUN_SUBTEST( GeometryHashCollision );
 	RUN_SUBTEST( ShapeNameReplay );

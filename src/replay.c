@@ -1192,6 +1192,11 @@ static void b3RecDispatch_ShapeEnableSensorEvents( const b3RecArgs_ShapeEnableSe
 	b3Shape_EnableSensorEvents( b3RecMakeShapeId( rdr, a->shape ), a->flag );
 }
 
+static void b3RecDispatch_ShapeSetSensorVisitorOnly( const b3RecArgs_ShapeSetSensorVisitorOnly* a, b3RecReader* rdr )
+{
+	b3Shape_SetSensorVisitorOnly( b3RecMakeShapeId( rdr, a->shape ), a->flag );
+}
+
 static void b3RecDispatch_ShapeEnableContactEvents( const b3RecArgs_ShapeEnableContactEvents* a, b3RecReader* rdr )
 {
 	b3Shape_EnableContactEvents( b3RecMakeShapeId( rdr, a->shape ), a->flag );

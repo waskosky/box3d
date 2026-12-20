@@ -192,11 +192,11 @@ static void b3SensorTask( int startIndex, int endIndex, int workerIndex, void* c
 		b3Array_Clear( sensor->hits );
 
 		b3Body* body = b3Array_Get( world->bodies, sensorShape->bodyId );
-		if ( body->setIndex == b3_disabledSet || ( sensorShape->flags & b3_enableSensorEvents ) == 0 )
+		if ( body->setIndex == b3_disabledSet || !b3SensorDetectsVisitors( sensorShape ) )
 		{
 			if ( sensor->overlaps1.count != 0 )
 			{
-				// This sensor is dropping all overlaps because it has been disabled.
+				// End prior outgoing overlaps even when the shape remains visible as a visitor.
 				b3SetBit( &taskContext->eventBits, sensorIndex );
 			}
 			continue;

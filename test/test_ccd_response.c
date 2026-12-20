@@ -158,7 +158,13 @@ static int sensor_case( int workers, int count, int trueIndex, bool allTrue, boo
 			bd.position.y = bd.position.z = 0;
 		if ( wall )
 			bd.position.x = i < count / 2 ? -2.0f + 0.04f * i : 1.0f + 0.04f * i;
-		sensors[i] = b3CreateSphereShape( b3CreateBody( world, &bd ), &sd, &small );
+		b3BodyId sensorBody = b3CreateBody( world, &bd );
+		sensors[i] = b3CreateSphereShape( sensorBody, &sd, &small );
+		if ( i == trueIndex )
+		{
+			// A co-located visitor-only sensor must ignore the same fast crossing.
+			b3Shape_SetSensorVisitorOnly( b3CreateSphereShape( sensorBody, &sd, &small ), true );
+		}
 	}
 	sd.isSensor = false;
 	sd.filter.categoryBits = 4;
@@ -187,6 +193,7 @@ static int sensor_case( int workers, int count, int trueIndex, bool allTrue, boo
 	b3World_Step( world, 1.0f / 60.0f, 4 );
 	b3SensorEvents events = b3World_GetSensorEvents( world );
 	int failed = 0;
+	int expectedTotal = 0;
 	for ( int i = 0; i < count; ++i )
 	{
 		int hits = 0;
@@ -194,7 +201,9 @@ static int sensor_case( int workers, int count, int trueIndex, bool allTrue, boo
 			hits += B3_ID_EQUALS( events.beginEvents[j].sensorShapeId, sensors[i] );
 		int expected = ( allTrue || i == trueIndex ) && ( !wall || i < count / 2 ) ? 1 + compound : 0;
 		failed |= hits != expected;
+		expectedTotal += expected;
 	}
+	failed |= events.beginCount != expectedTotal;
 	failed |= wall ? b3Body_GetPosition( body ).x > -0.5f : fabsf( (float)b3Body_GetPosition( body ).x - 4.0f ) > 1e-4f;
 	if ( failed )
 		printf( "FAIL CCD sensors workers=%d count=%d true=%d all=%d wall=%d compound=%d events=%d\n",

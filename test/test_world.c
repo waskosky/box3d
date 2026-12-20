@@ -408,6 +408,59 @@ static int TestGroupFiltering( void )
 	return 0;
 }
 
+static int TestSensorVisitorOnly( void )
+{
+	b3WorldDef wd = b3DefaultWorldDef();
+	b3WorldId world = b3CreateWorld( &wd );
+	b3BodyDef bd = b3DefaultBodyDef();
+	b3ShapeDef sd = b3DefaultShapeDef();
+	sd.isSensor = true;
+	sd.enableSensorEvents = true;
+	b3Sphere sphere = { b3Vec3_zero, 0.5f };
+	b3ShapeId observer = b3CreateSphereShape( b3CreateBody( world, &bd ), &sd, &sphere );
+	b3ShapeId visitor = b3CreateSphereShape( b3CreateBody( world, &bd ), &sd, &sphere );
+	ENSURE( !b3Shape_IsSensorVisitorOnly( visitor ) );
+	b3Shape_SetSensorVisitorOnly( visitor, true );
+	ENSURE( b3Shape_IsSensorVisitorOnly( visitor ) && b3Shape_AreSensorEventsEnabled( visitor ) );
+
+	b3World_Step( world, 1.0f / 60.0f, 4 );
+	b3SensorEvents events = b3World_GetSensorEvents( world );
+	ENSURE( events.beginCount == 1 && events.endCount == 0 );
+	ENSURE( B3_ID_EQUALS( events.beginEvents[0].sensorShapeId, observer ) );
+	b3ShapeId hit;
+	ENSURE( b3Shape_GetSensorData( observer, &hit, 1 ) == 1 && B3_ID_EQUALS( hit, visitor ) );
+	ENSURE( b3Shape_GetSensorData( visitor, &hit, 1 ) == 0 );
+
+	// Changing who searches must leave the observer's original overlap intact.
+	b3Shape_SetSensorVisitorOnly( visitor, false );
+	b3World_Step( world, 1.0f / 60.0f, 4 );
+	events = b3World_GetSensorEvents( world );
+	ENSURE( events.beginCount == 1 && events.endCount == 0 );
+	ENSURE( B3_ID_EQUALS( events.beginEvents[0].sensorShapeId, visitor ) );
+	ENSURE( B3_ID_EQUALS( events.beginEvents[0].visitorShapeId, observer ) );
+	b3Shape_SetSensorVisitorOnly( visitor, true );
+	b3World_Step( world, 1.0f / 60.0f, 4 );
+	events = b3World_GetSensorEvents( world );
+	ENSURE( events.beginCount == 0 && events.endCount == 1 );
+	ENSURE( B3_ID_EQUALS( events.endEvents[0].sensorShapeId, visitor ) );
+	ENSURE( b3Shape_GetSensorData( visitor, &hit, 1 ) == 0 );
+	ENSURE( b3Shape_GetSensorData( observer, &hit, 1 ) == 1 && B3_ID_EQUALS( hit, visitor ) );
+
+	// Participation is independent of the search direction.
+	b3Shape_EnableSensorEvents( visitor, false );
+	b3World_Step( world, 1.0f / 60.0f, 4 );
+	events = b3World_GetSensorEvents( world );
+	ENSURE( events.beginCount == 0 && events.endCount == 1 );
+	ENSURE( B3_ID_EQUALS( events.endEvents[0].sensorShapeId, observer ) );
+	b3Shape_EnableSensorEvents( visitor, true );
+	b3World_Step( world, 1.0f / 60.0f, 4 );
+	events = b3World_GetSensorEvents( world );
+	ENSURE( events.beginCount == 1 && events.endCount == 0 );
+	ENSURE( B3_ID_EQUALS( events.beginEvents[0].sensorShapeId, observer ) );
+	b3DestroyWorld( world );
+	return 0;
+}
+
 static int TestSensor( void )
 {
 	b3WorldDef worldDef = b3DefaultWorldDef();
@@ -2593,6 +2646,7 @@ int WorldTest( void )
 	RUN_SUBTEST( TestWorldRecycle );
 	RUN_SUBTEST( TestWorldCoverage );
 	RUN_SUBTEST( TestExplosion );
+	RUN_SUBTEST( TestSensorVisitorOnly );
 	RUN_SUBTEST( TestSensor );
 	RUN_SUBTEST( TestGroupFiltering );
 	RUN_SUBTEST( TestContinuousMoveEvent );

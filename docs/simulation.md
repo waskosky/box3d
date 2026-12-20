@@ -905,6 +905,13 @@ shapeDef.enableSensorEvents = true;
 Both shapes involved must have this flag set to true. This allows a game to disable a
 specific sensor using `b3Shape_EnableSensorEvents`.
 
+Use `b3Shape_SetSensorVisitorOnly(shapeId, true)` for a convex sensor that other
+sensors need to observe, but that collects no overlaps of its own. Leave sensor
+events enabled on both shapes. This skips the sensor's own tree searches and
+continuous hits while keeping its proxy available to observers and direct
+queries. Its previous outgoing overlaps end on the next step. Pass `false`
+to resume collecting overlaps, including stationary ones.
+
 Sensors are processed at the end of the world step and generate begin and end
 events without delay. User operations may cause overlaps to begin or end. These
 are processed the next time step. Such operations include:
@@ -914,10 +921,9 @@ are processed the next time step. Such operations include:
 - setting a body transform
 - disabling or enabling sensor events on a shape
 
-Sensors do not detect objects that pass through the sensor shape within
-one time step. So sensors do not have continuous collision detection.
-If you have a fast moving object and/or small sensors then you should use a
-ray or shape cast to detect these events.
+Continuous collision detection can report fast solid shapes crossing an active
+sensor during a step. For crossings outside the supported continuous collision
+pairs, use a ray or shape cast.
 
 You can access the current sensor overlaps from the previous world step. Be careful because some
 shape ids may be invalid due to a shape being destroyed. Use `b3Shape_IsValid` to ensure an

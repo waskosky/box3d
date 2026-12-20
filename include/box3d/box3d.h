@@ -1055,13 +1055,20 @@ B3_API b3Filter b3Shape_GetFilter( b3ShapeId shapeId );
 /// on the next step. Existing eligible contacts are kept unless they use a custom filter.
 B3_API void b3Shape_SetFilter( b3ShapeId shapeId, b3Filter filter, bool invokeContacts );
 
-/// Enable sensor events for this shape. Only applies to kinematic and dynamic bodies. Ignored for
-/// sensors.
+/// Enable participation in sensor events. Both the sensor and the visitor must be enabled.
 /// @see b3ShapeDef::isSensor
 B3_API void b3Shape_EnableSensorEvents( b3ShapeId shapeId, bool flag );
 
 /// Returns true if sensor events are enabled
 B3_API bool b3Shape_AreSensorEventsEnabled( b3ShapeId shapeId );
+
+/// Skip this sensor's own overlap searches and continuous hits. Other sensors can still detect it
+/// as an event-enabled convex visitor. Existing outgoing overlaps end on the next step.
+/// Defaults to false. Ignored for non-sensors. Does not affect direct world queries.
+B3_API void b3Shape_SetSensorVisitorOnly( b3ShapeId shapeId, bool flag );
+
+/// Returns true if the sensor participates only as a visitor.
+B3_API bool b3Shape_IsSensorVisitorOnly( b3ShapeId shapeId );
 
 /// Enable contact events for this shape. Only applies to kinematic and dynamic bodies. Ignored for
 /// sensors. Existing pairs use the new setting for future transitions. No begin or end event
