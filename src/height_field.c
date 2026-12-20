@@ -817,6 +817,49 @@ b3AABB b3ComputeHeightFieldAABB( const b3HeightFieldData* shape, b3Transform tra
 	return b3AABB_Transform( transform, shape->aabb );
 }
 
+typedef struct b3CellRange
+{
+	int first, last;
+} b3CellRange;
+
+// A closed interval can touch the cells on both sides of a grid line. Compare the
+// actual grid coordinates near each endpoint because division may round either way.
+static inline b3CellRange b3GetCellRange( float lower, float upper, float spacing, int sampleCount )
+{
+	int last = sampleCount - 2;
+	if ( upper < 0.0f || lower > ( sampleCount - 1 ) * spacing )
+	{
+		return (b3CellRange){ 0, -1 };
+	}
+
+	int firstCell = (int)b3ClampFloat( lower / spacing, 0.0f, (float)last );
+	int lastCell = (int)b3ClampFloat( upper / spacing, 0.0f, (float)last );
+	if ( firstCell > 0 && lower <= firstCell * spacing )
+	{
+		--firstCell;
+	}
+	if ( lastCell < last && upper >= ( lastCell + 1 ) * spacing )
+	{
+		++lastCell;
+	}
+	return (b3CellRange){ firstCell, lastCell };
+}
+
+// A ray along a grid line can touch either adjacent cell. Division by a
+// non-binary spacing may put the ray in the cell below the grid line.
+static inline int b3GridNeighbor( float start, float extent, float translation, int cell, float spacing )
+{
+	if ( extent != 0.0f || translation != 0.0f )
+	{
+		return 0;
+	}
+	if ( start == cell * spacing )
+	{
+		return -1;
+	}
+	return start == ( cell + 1 ) * spacing ? 1 : 0;
+}
+
 b3CastOutput b3RayCastHeightField( const b3HeightFieldData* heightField, const b3RayCastInput* input )
 {
 	b3ShapeCastInput shapeCastInput = { 0 };
@@ -1005,46 +1048,23 @@ b3CastOutput b3ShapeCastHeightField( const b3HeightFieldData* heightField, const
 
 	bool clockwise = heightField->clockwise;
 
+	// Visit the original cell first to retain the triangle and normal on solid seams.
+	int columnNeighbor = b3GridNeighbor( shapeStart.x, shapeExtents.x, shapeTranslation.x, columnStart, scale.x );
+	int rowNeighbor = b3GridNeighbor( shapeStart.z, shapeExtents.z, shapeTranslation.z, rowStart, scale.z );
+
 	while ( true )
 	{
-		int column1, column2;
-		if ( boxColumnTail < boxColumnHead )
-		{
-			column1 = boxColumnTail;
-			column2 = boxColumnHead;
-		}
-		else
-		{
-			column1 = boxColumnHead;
-			column2 = boxColumnTail;
-		}
+		int column1 = b3MaxInt( 0, b3MinInt( boxColumnTail, boxColumnHead ) + b3MinInt( columnNeighbor, 0 ) );
+		int column2 = b3MinInt( columnCount - 2, b3MaxInt( boxColumnTail, boxColumnHead ) + b3MaxInt( columnNeighbor, 0 ) );
+		int row1 = b3MaxInt( 0, b3MinInt( boxRowTail, boxRowHead ) + b3MinInt( rowNeighbor, 0 ) );
+		int row2 = b3MinInt( rowCount - 2, b3MaxInt( boxRowTail, boxRowHead ) + b3MaxInt( rowNeighbor, 0 ) );
 
-		int row1, row2;
-		if ( boxRowTail < boxRowHead )
+		for ( int r = row1; r <= row2; ++r )
 		{
-			row1 = boxRowTail;
-			row2 = boxRowHead;
-		}
-		else
-		{
-			row1 = boxRowHead;
-			row2 = boxRowTail;
-		}
-
-		for ( int row = row1; row <= row2; ++row )
-		{
-			if ( row < 0 || rowCount - 1 <= row )
+			int row = rowNeighbor < 0 ? row2 - ( r - row1 ) : r;
+			for ( int c = column1; c <= column2; ++c )
 			{
-				continue;
-			}
-
-			for ( int column = column1; column <= column2; ++column )
-			{
-				if ( column < 0 || columnCount - 1 <= column )
-				{
-					continue;
-				}
-
+				int column = columnNeighbor < 0 ? column2 - ( c - column1 ) : c;
 				int cellIndex = row * ( columnCount - 1 ) + column;
 				B3_ASSERT( cellIndex < cellCount );
 
@@ -1129,6 +1149,12 @@ b3CastOutput b3ShapeCastHeightField( const b3HeightFieldData* heightField, const
 							result.hit = true;
 							bestFraction = alpha;
 						}
+					}
+
+					// At a fixed (x,z) the height is unique, even on a shared edge.
+					if ( result.hit && shapeTranslation.x == 0.0f && shapeTranslation.z == 0.0f )
+					{
+						return result;
 					}
 				}
 				else
@@ -1267,11 +1293,8 @@ bool b3OverlapHeightField( const b3HeightFieldData* shape, b3Transform shapeTran
 	b3ShapeProxy localProxy = b3MakeLocalProxy( proxy, shapeTransform, buffer );
 	b3AABB aabb = b3ComputeProxyAABB( &localProxy );
 
-	b3Vec3 scale = shape->scale;
-	int minRow = (int)floorf( aabb.lowerBound.z / scale.z );
-	int maxRow = (int)floorf( aabb.upperBound.z / scale.z );
-	int minCol = (int)floorf( aabb.lowerBound.x / scale.x );
-	int maxCol = (int)floorf( aabb.upperBound.x / scale.x );
+	b3CellRange rows = b3GetCellRange( aabb.lowerBound.z, aabb.upperBound.z, shape->scale.z, shape->rowCount );
+	b3CellRange columns = b3GetCellRange( aabb.lowerBound.x, aabb.upperBound.x, shape->scale.x, shape->columnCount );
 
 	b3V32 boundsMin = b3LoadV( &aabb.lowerBound.x );
 	b3V32 boundsMax = b3LoadV( &aabb.upperBound.x );
@@ -1286,20 +1309,10 @@ bool b3OverlapHeightField( const b3HeightFieldData* shape, b3Transform shapeTran
 	b3SimplexCache cache = { 0 };
 
 	// Outer loop on rows and inner loop on columns so that triangle indices increase monotonically.
-	for ( int row = minRow; row <= maxRow; ++row )
+	for ( int row = rows.first; row <= rows.last; ++row )
 	{
-		if ( row < 0 || shape->rowCount - 1 <= row )
+		for ( int column = columns.first; column <= columns.last; ++column )
 		{
-			continue;
-		}
-
-		for ( int column = minCol; column <= maxCol; ++column )
-		{
-			if ( column < 0 || shape->columnCount - 1 <= column )
-			{
-				continue;
-			}
-
 			int cellIndex = row * ( shape->columnCount - 1 ) + column;
 			B3_ASSERT( cellIndex < ( shape->rowCount - 1 ) * ( shape->columnCount - 1 ) );
 			uint8_t material = b3GetHeightFieldMaterialIndices( shape )[cellIndex];
@@ -1365,29 +1378,15 @@ bool b3OverlapHeightField( const b3HeightFieldData* shape, b3Transform shapeTran
 
 void b3QueryHeightField( const b3HeightFieldData* heightField, b3AABB bounds, b3MeshQueryFcn* fcn, void* context )
 {
-	b3Vec3 scale = heightField->scale;
-
-	int minRow = (int)floorf( bounds.lowerBound.z / scale.z );
-	int maxRow = (int)floorf( bounds.upperBound.z / scale.z );
-	int minCol = (int)floorf( bounds.lowerBound.x / scale.x );
-	int maxCol = (int)floorf( bounds.upperBound.x / scale.x );
+	b3CellRange rows = b3GetCellRange( bounds.lowerBound.z, bounds.upperBound.z, heightField->scale.z, heightField->rowCount );
+	b3CellRange columns = b3GetCellRange( bounds.lowerBound.x, bounds.upperBound.x, heightField->scale.x, heightField->columnCount );
 
 	// Outer loop on rows and inner loop on columns so that triangle indices
 	// increase monotonically.
-	for ( int row = minRow; row <= maxRow; ++row )
+	for ( int row = rows.first; row <= rows.last; ++row )
 	{
-		if ( row < 0 || heightField->rowCount - 1 <= row )
+		for ( int column = columns.first; column <= columns.last; ++column )
 		{
-			continue;
-		}
-
-		for ( int column = minCol; column <= maxCol; ++column )
-		{
-			if ( column < 0 || heightField->columnCount - 1 <= column )
-			{
-				continue;
-			}
-
 			int cellIndex = row * ( heightField->columnCount - 1 ) + column;
 			B3_ASSERT( cellIndex < ( heightField->rowCount - 1 ) * ( heightField->columnCount - 1 ) );
 			uint8_t material = b3GetHeightFieldMaterialIndices( heightField )[cellIndex];
@@ -1448,16 +1447,8 @@ int b3CollideMoverAndHeightField( b3PlaneResult* planes, int capacity, const b3H
 	b3V32 boundsCenter = b3MulV( b3_halfV, b3AddV( boundsMin, boundsMax ) );
 	b3V32 boundsExtent = b3SubV( boundsMax, boundsCenter );
 
-	float localMinX = b3GetXV( boundsMin );
-	float localMinZ = b3GetZV( boundsMin );
-	float localMaxX = b3GetXV( boundsMax );
-	float localMaxZ = b3GetZV( boundsMax );
-
-	b3Vec3 scale = shape->scale;
-	int minRow = (int)floorf( localMinZ / scale.z );
-	int maxRow = (int)floorf( localMaxZ / scale.z );
-	int minCol = (int)floorf( localMinX / scale.x );
-	int maxCol = (int)floorf( localMaxX / scale.x );
+	b3CellRange rows = b3GetCellRange( b3GetZV( boundsMin ), b3GetZV( boundsMax ), shape->scale.z, shape->rowCount );
+	b3CellRange columns = b3GetCellRange( b3GetXV( boundsMin ), b3GetXV( boundsMax ), shape->scale.x, shape->columnCount );
 
 	bool clockWise = shape->clockwise;
 
@@ -1465,20 +1456,10 @@ int b3CollideMoverAndHeightField( b3PlaneResult* planes, int capacity, const b3H
 
 	// Outer loop on rows and inner loop on columns so that triangle indices
 	// increase monotonically.
-	for ( int row = minRow; row <= maxRow; ++row )
+	for ( int row = rows.first; row <= rows.last; ++row )
 	{
-		if ( row < 0 || shape->rowCount - 1 <= row )
+		for ( int column = columns.first; column <= columns.last; ++column )
 		{
-			continue;
-		}
-
-		for ( int column = minCol; column <= maxCol; ++column )
-		{
-			if ( column < 0 || shape->columnCount - 1 <= column )
-			{
-				continue;
-			}
-
 			int cellIndex = row * ( shape->columnCount - 1 ) + column;
 			B3_ASSERT( cellIndex < ( shape->rowCount - 1 ) * ( shape->columnCount - 1 ) );
 			uint8_t material = b3GetHeightFieldMaterialIndices( shape )[cellIndex];

@@ -528,6 +528,77 @@ static b3CastOutput BruteForceRayCast( const b3HeightFieldData* hf, const b3RayC
 	return best;
 }
 
+static bool MarkTriangle( b3Vec3 a, b3Vec3 b, b3Vec3 c, int index, void* context )
+{
+	B3_UNUSED( a, b, c );
+	unsigned* mask = context;
+	*mask |= 1u << index;
+	return true;
+}
+
+static int HeightFieldRims( void )
+{
+	float heights[10] = { 0 };
+	uint8_t materials[4] = { 0 };
+	b3HeightFieldDef def = { 0 };
+	def.heights = heights;
+	def.materialIndices = materials;
+	def.scale = (b3Vec3){ 0.5f, 1.0f, 2.0f };
+	def.countX = 3;
+	def.countZ = 3;
+	def.globalMaximumHeight = 1.0f;
+
+	for ( int holes = 0; holes < 2; ++holes )
+	{
+		materials[1] = materials[2] = materials[3] = holes ? B3_HEIGHT_FIELD_HOLE : 0;
+		b3HeightFieldData* hf = b3CreateHeightField( &def );
+		// A box touching the common vertex overlaps all four cells except holes.
+		unsigned mask = 0;
+		b3Vec3 vertex = { 0.5f, 0, 2.0f };
+		b3QueryHeightField( hf, (b3AABB){ vertex, vertex }, MarkTriangle, &mask );
+		ENSURE( mask == ( holes ? 0x03u : 0xffu ) );
+
+		const float edgeX = holes ? 0.5f : 1.0f;
+		const float edgeZ = holes ? 2.0f : 4.0f;
+		const b3Vec3 points[] = {
+			{ edgeX, 0, 0.75f }, { 0.25f, 0, edgeZ }, { edgeX, 0, edgeZ },
+			{ edgeX + 0.01f, 0, 0.75f }, { 0.25f, 0, edgeZ + 0.01f },
+		};
+		for ( int i = 0; i < ARRAY_COUNT( points ); ++i )
+		{
+			b3ShapeProxy point = { points + i, 1, 0.0f };
+			ENSURE( b3OverlapHeightField( hf, b3Transform_identity, &point ) == ( i < 3 ) );
+			b3RayCastInput ray = { { points[i].x, 1.0f, points[i].z }, { 0, -2, 0 }, 1.0f };
+			b3CastOutput brute = BruteForceRayCast( hf, &ray );
+			b3CastOutput grid = b3RayCastHeightField( hf, &ray );
+			ENSURE( brute.hit == ( i < 3 ) && grid.hit == brute.hit );
+			ENSURE( !grid.hit || grid.fraction == brute.fraction );
+		}
+
+		// Keep the existing cell's triangle when both sides of the seam are solid.
+		b3RayCastInput seam = { { 0.5f, 1, 0.5f }, { 0, -2, 0 }, 1.0f };
+		b3CastOutput hit = b3RayCastHeightField( hf, &seam );
+		ENSURE( hit.hit && hit.triangleIndex == ( holes ? 1 : 2 ) );
+
+		b3Capsule mover = { { edgeX + 0.25f, 0, 0.75f }, { edgeX + 0.25f, 1, 0.75f }, 0.25f };
+		b3PlaneResult plane;
+		ENSURE( b3CollideMoverAndHeightField( &plane, 1, hf, &mover ) == 1 );
+		b3DestroyHeightField( hf );
+	}
+
+	// On this grid the third line divided by the spacing rounds just below 3.
+	// The cell on the low side is a hole. The ray runs along the solid rim.
+	def.countX = 5;
+	def.countZ = 2;
+	def.scale.x = 0.11f;
+	materials[3] = 0;
+	b3HeightFieldData* hf = b3CreateHeightField( &def );
+	b3RayCastInput ray = { { 3.0f * def.scale.x, 1, 0.25f }, { 0, -2, 1 }, 1.0f };
+	ENSURE( b3RayCastHeightField( hf, &ray ).hit );
+	b3DestroyHeightField( hf );
+	return 0;
+}
+
 static int RayCastBruteForce( void )
 {
 	// b3RayCastHeightField routes through the same grid walk as the shape cast
@@ -885,6 +956,7 @@ int HeightFieldTest( void )
 	RUN_SUBTEST( ShapeCastVerticalStraddle );
 	RUN_SUBTEST( ShapeCastBruteForce );
 	RUN_SUBTEST( RayCastBruteForce );
+	RUN_SUBTEST( HeightFieldRims );
 	RUN_SUBTEST( ShapeCastBackside );
 	RUN_SUBTEST( ShapeCastClockwiseWinding );
 	RUN_SUBTEST( RayCastBackside );
