@@ -232,6 +232,15 @@ static inline bool b3ShouldShapesCollide( b3Filter filterA, b3Filter filterB )
 	return ( filterA.maskBits & filterB.categoryBits ) != 0 && ( filterA.categoryBits & filterB.maskBits ) != 0;
 }
 
+// A matching positive group overrides both masks. Requiring all bits of zero admits every
+// category, including zero, so the callback can apply b3ShouldShapesCollide to the pair.
+static inline void b3QueryShapeCandidates( const b3DynamicTree* tree, b3AABB bounds, b3Filter filter,
+										   b3TreeQueryCallbackFcn* callback, void* context )
+{
+	bool groupOverride = filter.groupIndex > 0;
+	b3DynamicTree_Query( tree, bounds, groupOverride ? 0 : filter.maskBits, groupOverride, callback, context );
+}
+
 static inline bool b3ShouldQueryCollide( const b3Filter* shapeFilter, const b3QueryFilter* queryFilter )
 {
 	return ( shapeFilter->categoryBits & queryFilter->maskBits ) != 0 &&

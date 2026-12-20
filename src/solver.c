@@ -588,12 +588,12 @@ static void b3SolveContinuous( b3World* world, int bodySimIndex, b3TaskContext* 
 		}
 
 		b3AABB sweptBox = b3AABB_Union( box1, box2 );
-		b3DynamicTree_Query( staticTree, sweptBox, B3_DEFAULT_MASK_BITS, false, b3ContinuousQueryCallback, &context );
+		b3QueryShapeCandidates( staticTree, sweptBox, fastShape->filter, b3ContinuousQueryCallback, &context );
 
 		if ( isBullet )
 		{
-			b3DynamicTree_Query( kinematicTree, sweptBox, B3_DEFAULT_MASK_BITS, false, b3ContinuousQueryCallback, &context );
-			b3DynamicTree_Query( dynamicTree, sweptBox, B3_DEFAULT_MASK_BITS, false, b3ContinuousQueryCallback, &context );
+			b3QueryShapeCandidates( kinematicTree, sweptBox, fastShape->filter, b3ContinuousQueryCallback, &context );
+			b3QueryShapeCandidates( dynamicTree, sweptBox, fastShape->filter, b3ContinuousQueryCallback, &context );
 		}
 	}
 

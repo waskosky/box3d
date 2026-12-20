@@ -342,6 +342,72 @@ int TestWorldCoverage( void )
 	return 0;
 }
 
+// The same pair of filters must agree for a stationary sensor overlap and a high-speed solid impact.
+static int CheckGroupFiltering( b3Filter fixed, b3Filter moving, bool collide )
+{
+	b3WorldDef worldDef = b3DefaultWorldDef();
+	worldDef.gravity = b3Vec3_zero;
+	b3WorldId world = b3CreateWorld( &worldDef );
+	b3BodyDef body = b3DefaultBodyDef();
+	b3BodyId ground = b3CreateBody( world, &body );
+	b3ShapeDef shape = b3DefaultShapeDef();
+	shape.filter = fixed;
+	shape.isSensor = true;
+	shape.enableSensorEvents = true;
+	b3Sphere sphere = { b3Vec3_zero, 0.5f };
+	b3ShapeId sensor = b3CreateSphereShape( ground, &shape, &sphere );
+
+	shape.isSensor = false;
+	b3Sphere target = { { 0, 4, 0 }, 0.5f };
+	b3CreateSphereShape( ground, &shape, &target );
+
+	shape.filter = moving;
+	body.type = b3_dynamicBody;
+	body.position.x = 0.2f;
+	b3ShapeId visitor = b3CreateSphereShape( b3CreateBody( world, &body ), &shape, &sphere );
+	body.isBullet = true;
+	body.position = (b3Pos){ -4, 4, 0 };
+	body.linearVelocity.x = 480.0f;
+	b3BodyId bullet = b3CreateBody( world, &body );
+	b3CreateSphereShape( bullet, &shape, &sphere );
+
+	b3World_Step( world, 1.0f / 60.0f, 4 );
+	b3SensorEvents events = b3World_GetSensorEvents( world );
+	ENSURE( events.beginCount == ( collide ? 1 : 0 ) && events.endCount == 0 );
+	float x = (float)b3Body_GetPosition( bullet ).x;
+	ENSURE( collide ? b3AbsFloat( x + 1.0f ) < 0.1f : x > 1.0f );
+	if ( collide )
+	{
+		ENSURE( B3_ID_EQUALS( events.beginEvents[0].sensorShapeId, sensor ) );
+		ENSURE( B3_ID_EQUALS( events.beginEvents[0].visitorShapeId, visitor ) );
+		b3World_Step( world, 1.0f / 60.0f, 4 );
+		events = b3World_GetSensorEvents( world );
+		ENSURE( events.beginCount == 0 && events.endCount == 0 );
+		b3Shape_SetFilter( visitor, (b3Filter){ 0 }, true );
+		b3World_Step( world, 1.0f / 60.0f, 4 );
+		events = b3World_GetSensorEvents( world );
+		ENSURE( events.beginCount == 0 && events.endCount == 1 );
+		ENSURE( B3_ID_EQUALS( events.endEvents[0].visitorShapeId, visitor ) );
+	}
+
+	b3DestroyWorld( world );
+	return 0;
+}
+
+static int TestGroupFiltering( void )
+{
+	b3Filter noBits = { 0, 0, 7 };
+	b3Filter noMask = { 1, 0, 7 };
+	b3Filter negative = { 1, 1, -7 };
+	ENSURE( CheckGroupFiltering( noMask, noMask, true ) == 0 );
+	ENSURE( CheckGroupFiltering( noBits, noBits, true ) == 0 );
+	ENSURE( CheckGroupFiltering( noBits, (b3Filter){ 0, 0, 8 }, false ) == 0 );
+	ENSURE( CheckGroupFiltering( negative, negative, false ) == 0 );
+	ENSURE( CheckGroupFiltering( negative, (b3Filter){ 1, 1, 8 }, true ) == 0 );
+	ENSURE( CheckGroupFiltering( (b3Filter){ 1, 1, 0 }, (b3Filter){ 2, 1, 0 }, false ) == 0 );
+	return 0;
+}
+
 static int TestSensor( void )
 {
 	b3WorldDef worldDef = b3DefaultWorldDef();
@@ -2528,6 +2594,7 @@ int WorldTest( void )
 	RUN_SUBTEST( TestWorldCoverage );
 	RUN_SUBTEST( TestExplosion );
 	RUN_SUBTEST( TestSensor );
+	RUN_SUBTEST( TestGroupFiltering );
 	RUN_SUBTEST( TestContinuousMoveEvent );
 	RUN_SUBTEST( TestContactEvents );
 	RUN_SUBTEST( TestHitEvents );
