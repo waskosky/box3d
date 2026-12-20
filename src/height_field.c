@@ -1416,13 +1416,13 @@ void b3QueryHeightField( const b3HeightFieldData* heightField, b3AABB bounds, b3
 
 				if ( heightField->clockwise )
 				{
-					fcn( point11, point12, point21, triangleIndex, context );
-					fcn( point22, point21, point12, triangleIndex + 1, context );
+					B3_SWAP( point12, point21 );
 				}
-				else
+
+				if ( fcn( point11, point21, point12, triangleIndex, context ) == false ||
+					 fcn( point22, point12, point21, triangleIndex + 1, context ) == false )
 				{
-					fcn( point11, point21, point12, triangleIndex, context );
-					fcn( point22, point12, point21, triangleIndex + 1, context );
+					return;
 				}
 			}
 		}

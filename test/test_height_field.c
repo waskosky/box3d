@@ -181,6 +181,49 @@ static int RayCastFlatField( void )
 	return 0;
 }
 
+typedef struct TriangleVisits
+{
+	int count, limit;
+	bool clockwise, valid;
+} TriangleVisits;
+
+static bool VisitTriangle( b3Vec3 a, b3Vec3 b, b3Vec3 c, int index, void* context )
+{
+	TriangleVisits* visits = context;
+	// Cell 1 is a hole. The remaining triangles must arrive in index order.
+	int expected = visits->count < 2 ? visits->count : visits->count + 2;
+	float normalY = b3Cross( b3Sub( b, a ), b3Sub( c, a ) ).y;
+	visits->valid = visits->valid && index == expected && ( visits->clockwise ? normalY < 0.0f : normalY > 0.0f );
+	return ++visits->count < visits->limit;
+}
+
+static int QueryTriangleLimit( void )
+{
+	float heights[9] = { 0 };
+	uint8_t materials[4] = { 0, B3_HEIGHT_FIELD_HOLE, 0, 0 };
+	b3HeightFieldDef def = { 0 };
+	def.heights = heights;
+	def.materialIndices = materials;
+	def.scale = (b3Vec3){ 1, 1, 1 };
+	def.countX = 3;
+	def.countZ = 3;
+	def.globalMaximumHeight = 1.0f;
+	b3AABB bounds = { { -1, -1, -1 }, { 3, 1, 3 } };
+	for ( int winding = 0; winding < 2; ++winding )
+	{
+		def.clockwiseWinding = winding != 0;
+		b3HeightFieldData* hf = b3CreateHeightField( &def );
+		for ( int limit = 1; limit <= 7; ++limit )
+		{
+			TriangleVisits visits = { 0, limit, def.clockwiseWinding, true };
+			b3QueryHeightField( hf, bounds, VisitTriangle, &visits );
+			ENSURE( visits.valid && visits.count == b3MinInt( limit, 6 ) );
+		}
+		b3DestroyHeightField( hf );
+	}
+	return 0;
+}
+
 static int OverlapAtSurface( void )
 {
 	b3Vec3 scale = { 1.0f, 1.0f, 1.0f };
@@ -836,6 +879,7 @@ int HeightFieldTest( void )
 	RUN_SUBTEST( HeightFieldTriangleIndex );
 	RUN_SUBTEST( HeightFieldWinding );
 	RUN_SUBTEST( RayCastFlatField );
+	RUN_SUBTEST( QueryTriangleLimit );
 	RUN_SUBTEST( OverlapAtSurface );
 	RUN_SUBTEST( FileRoundtrip );
 	RUN_SUBTEST( ShapeCastVerticalStraddle );
