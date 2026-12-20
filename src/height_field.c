@@ -874,18 +874,27 @@ b3CastOutput b3RayCastHeightField( const b3HeightFieldData* heightField, const b
 // todo terminate the cast immediately if it leaves the row/column range
 b3CastOutput b3ShapeCastHeightField( const b3HeightFieldData* heightField, const b3ShapeCastInput* input )
 {
-	b3AABB shapeBounds = b3MakeAABB( input->proxy.points, input->proxy.count, input->proxy.radius );
+	bool isRay = input->proxy.count == 1 && input->proxy.radius == 0.0f;
+	b3Vec3 shapeStart, shapeExtents;
+	if ( isRay )
+	{
+		shapeStart = input->proxy.points[0];
+		shapeExtents = b3Vec3_zero;
+	}
+	else
+	{
+		b3AABB shapeBounds = b3MakeAABB( input->proxy.points, input->proxy.count, input->proxy.radius );
+		shapeStart = b3AABB_Center( shapeBounds );
+		shapeExtents = b3AABB_Extents( shapeBounds );
+	}
+
 	b3Vec3 shapeTranslation = input->translation;
 	b3Vec3 scale = heightField->scale;
-
-	// The shape start is the center of the proxy.
-	b3Vec3 shapeStart = b3AABB_Center( shapeBounds );
 	b3Vec3 shapeDelta = b3MulSV( input->maxFraction, shapeTranslation );
 	b3Vec3 shapeEnd = b3Add( shapeStart, shapeDelta );
 
 	b3CastOutput result = { 0 };
 
-	b3Vec3 shapeExtents = b3AABB_Extents( shapeBounds );
 	b3Vec3 margin = { B3_MAX_AABB_MARGIN, B3_MAX_AABB_MARGIN, B3_MAX_AABB_MARGIN };
 	b3AABB combinedBounds = { b3Sub( b3Sub( heightField->aabb.lowerBound, shapeExtents ), margin ),
 							  b3Add( b3Add( heightField->aabb.upperBound, shapeExtents ), margin ) };
@@ -1010,12 +1019,21 @@ b3CastOutput b3ShapeCastHeightField( const b3HeightFieldData* heightField, const
 		deltaRow = 0;
 	}
 
+	// Visit the original cell first to retain the triangle and normal on solid seams.
+	int columnNeighbor = b3GridNeighbor( shapeStart.x, shapeExtents.x, shapeTranslation.x, columnStart, scale.x );
+	int rowNeighbor = b3GridNeighbor( shapeStart.z, shapeExtents.z, shapeTranslation.z, rowStart, scale.z );
+
 	// Column and row range for 2D projected initial shape bounds
 	int boxColumnHead = columnStart;
 	int boxRowHead = rowStart;
 
-	int boxColumnTail = (int)floorf( ( clampedStart.x - 2.0f * signX * shapeExtents.x ) / scale.x );
-	int boxRowTail = (int)floorf( ( clampedStart.z - 2.0f * signZ * shapeExtents.z ) / scale.z );
+	int boxColumnTail = columnStart + columnNeighbor;
+	int boxRowTail = rowStart + rowNeighbor;
+	if ( !isRay )
+	{
+		boxColumnTail = (int)floorf( ( clampedStart.x - 2.0f * signX * shapeExtents.x ) / scale.x ) + columnNeighbor;
+		boxRowTail = (int)floorf( ( clampedStart.z - 2.0f * signZ * shapeExtents.z ) / scale.z ) + rowNeighbor;
+	}
 
 	float bestFraction = input->maxFraction;
 
@@ -1048,16 +1066,12 @@ b3CastOutput b3ShapeCastHeightField( const b3HeightFieldData* heightField, const
 
 	bool clockwise = heightField->clockwise;
 
-	// Visit the original cell first to retain the triangle and normal on solid seams.
-	int columnNeighbor = b3GridNeighbor( shapeStart.x, shapeExtents.x, shapeTranslation.x, columnStart, scale.x );
-	int rowNeighbor = b3GridNeighbor( shapeStart.z, shapeExtents.z, shapeTranslation.z, rowStart, scale.z );
-
 	while ( true )
 	{
-		int column1 = b3MaxInt( 0, b3MinInt( boxColumnTail, boxColumnHead ) + b3MinInt( columnNeighbor, 0 ) );
-		int column2 = b3MinInt( columnCount - 2, b3MaxInt( boxColumnTail, boxColumnHead ) + b3MaxInt( columnNeighbor, 0 ) );
-		int row1 = b3MaxInt( 0, b3MinInt( boxRowTail, boxRowHead ) + b3MinInt( rowNeighbor, 0 ) );
-		int row2 = b3MinInt( rowCount - 2, b3MaxInt( boxRowTail, boxRowHead ) + b3MaxInt( rowNeighbor, 0 ) );
+		int column1 = b3MaxInt( 0, b3MinInt( boxColumnTail, boxColumnHead ) );
+		int column2 = b3MinInt( columnCount - 2, b3MaxInt( boxColumnTail, boxColumnHead ) );
+		int row1 = b3MaxInt( 0, b3MinInt( boxRowTail, boxRowHead ) );
+		int row2 = b3MinInt( rowCount - 2, b3MaxInt( boxRowTail, boxRowHead ) );
 
 		for ( int r = row1; r <= row2; ++r )
 		{
@@ -1100,7 +1114,7 @@ b3CastOutput b3ShapeCastHeightField( const b3HeightFieldData* heightField, const
 				int triangleIndex1 = 2 * quadIndex;
 				int triangleIndex2 = triangleIndex1 + 1;
 
-				if ( input->proxy.count == 1 && input->proxy.radius == 0.0f )
+				if ( isRay )
 				{
 					// Ray cast
 					{
