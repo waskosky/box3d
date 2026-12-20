@@ -2341,16 +2341,16 @@ static int TestOverlapStaticDuringStep( void )
 	return 0;
 }
 
-typedef struct SegmentCandidates
+typedef struct QueryCandidates
 {
 	b3ShapeId shapes[5];
 	unsigned int seen;
 	int count, limit;
-} SegmentCandidates;
+} QueryCandidates;
 
-static bool CollectSegmentCandidate( b3ShapeId id, void* context )
+static bool CollectQueryCandidate( b3ShapeId id, void* context )
 {
-	SegmentCandidates* hits = context;
+	QueryCandidates* hits = context;
 	for ( int i = 0; i < 5; ++i )
 	{
 		if ( B3_ID_EQUALS( id, hits->shapes[i] ) )
@@ -2368,7 +2368,7 @@ static int TestSegmentCandidates( void )
 	const b3Pos centers[] = { { 2, 0, 2 }, { 5, 0, 5 }, { 9, 0, 9 }, { 2, 0, 8 }, { 4, 0, 4 } };
 	const b3BodyType types[] = { b3_staticBody, b3_kinematicBody, b3_dynamicBody, b3_staticBody, b3_staticBody };
 	b3Sphere sphere = { { 0, 0, 0 }, 0.2f };
-	SegmentCandidates hits = { 0 };
+	QueryCandidates hits = { 0 };
 	for ( int i = 0; i < 5; ++i )
 	{
 		b3BodyDef body = b3DefaultBodyDef();
@@ -2381,17 +2381,85 @@ static int TestSegmentCandidates( void )
 	b3QueryFilter filter = b3DefaultQueryFilter();
 	filter.maskBits = 1;
 	hits.limit = 8;
-	b3World_OverlapRay( worldId, b3Pos_zero, (b3Vec3){ 10, 0, 10 }, filter, CollectSegmentCandidate, &hits );
+	b3World_OverlapRay( worldId, b3Pos_zero, (b3Vec3){ 10, 0, 10 }, filter, CollectQueryCandidate, &hits );
 	ENSURE( hits.seen == 7 && hits.count == 3 );
 	hits.seen = 0;
 	hits.count = 0;
-	b3World_OverlapRay( worldId, b3Pos_zero, (b3Vec3){ 6, 0, 6 }, filter, CollectSegmentCandidate, &hits );
+	b3World_OverlapRay( worldId, b3Pos_zero, (b3Vec3){ 6, 0, 6 }, filter, CollectQueryCandidate, &hits );
 	ENSURE( hits.seen == 3 && hits.count == 2 );
 	hits.count = 0;
 	hits.limit = 1;
-	b3World_OverlapRay( worldId, b3Pos_zero, (b3Vec3){ 10, 0, 10 }, filter, CollectSegmentCandidate, &hits );
+	b3World_OverlapRay( worldId, b3Pos_zero, (b3Vec3){ 10, 0, 10 }, filter, CollectQueryCandidate, &hits );
 	ENSURE( hits.count == 1 );
 	b3DestroyWorld( worldId );
+	return 0;
+}
+
+static bool CollectMoverPlanes( b3ShapeId id, const b3PlaneResult* planes, int count, void* context )
+{
+	B3_UNUSED( planes, count );
+	return CollectQueryCandidate( id, context );
+}
+
+static float ClipFirstHit( b3ShapeId id, b3Pos point, b3Vec3 normal, float fraction, uint64_t material, int triangle,
+						   int child, void* context )
+{
+	B3_UNUSED( point, normal, material, triangle, child );
+	QueryCandidates* hits = context;
+	CollectQueryCandidate( id, hits );
+	return hits->count == 1 ? fraction : 1.0f;
+}
+
+static int TestQueryLimits( void )
+{
+	b3WorldDef worldDef = b3DefaultWorldDef();
+	b3WorldId world = b3CreateWorld( &worldDef );
+	b3ShapeDef shape = b3DefaultShapeDef();
+	b3Sphere sphere = { b3Vec3_zero, 0.55f };
+	// One hit per tree. The second hit is closer and the third is beyond the first.
+	const float x[] = { 4, 3, 5 };
+	QueryCandidates hits = { 0 };
+	for ( int i = 0; i < b3_bodyTypeCount; ++i )
+	{
+		b3BodyDef body = b3DefaultBodyDef();
+		body.type = (b3BodyType)i;
+		body.position.x = x[i];
+		hits.shapes[i] = b3CreateSphereShape( b3CreateBody( world, &body ), &shape, &sphere );
+	}
+
+	b3QueryFilter filter = b3DefaultQueryFilter();
+	b3AABB bounds = { { 2, -1, -1 }, { 6, 1, 1 } };
+	b3Pos origin = { 4, 0, 0 };
+	b3Vec3 center = b3Vec3_zero;
+	b3ShapeProxy proxy = { &center, 1, 1.5f };
+	b3Capsule mover = { { 0, -0.5f, 0 }, { 0, 0.5f, 0 }, 1.5f };
+	for ( int limit = 1; limit <= 3; ++limit )
+	{
+		hits.limit = limit;
+		hits.count = 0;
+		b3TreeStats stats = b3World_OverlapAABB( world, bounds, filter, CollectQueryCandidate, &hits );
+		ENSURE( hits.count == limit && stats.leafVisits == limit );
+		hits.count = 0;
+		stats = b3World_OverlapShape( world, origin, &proxy, filter, CollectQueryCandidate, &hits );
+		ENSURE( hits.count == limit && stats.leafVisits == limit );
+		hits.count = 0;
+		b3World_CollideMover( world, origin, &mover, filter, CollectMoverPlanes, &hits );
+		ENSURE( hits.count == limit );
+	}
+
+	// Returning 1 on the nearer hit must preserve the first clip for subsequent trees.
+	b3Vec3 translation = { 10, 0, 0 };
+	hits.count = 0;
+	hits.seen = 0;
+	b3World_CastRay( world, b3Pos_zero, translation, filter, ClipFirstHit, &hits );
+	ENSURE( hits.count == 2 && hits.seen == 3 );
+	hits.count = 0;
+	hits.seen = 0;
+	proxy.radius = 0.2f;
+	b3World_CastShape( world, b3Pos_zero, &proxy, translation, filter, ClipFirstHit, &hits );
+	ENSURE( hits.count == 2 && hits.seen == 3 );
+
+	b3DestroyWorld( world );
 	return 0;
 }
 
@@ -2485,6 +2553,7 @@ int WorldTest( void )
 	RUN_SUBTEST( BodySimLocatorTest );
 	RUN_SUBTEST( TestOverlapStaticDuringStep );
 	RUN_SUBTEST( TestSegmentCandidates );
+	RUN_SUBTEST( TestQueryLimits );
 	RUN_SUBTEST( TestAwakeBodies );
 
 	return 0;

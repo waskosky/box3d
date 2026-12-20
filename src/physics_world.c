@@ -3178,6 +3178,7 @@ typedef struct WorldQueryContext
 	b3OverlapResultFcn* fcn;
 	b3QueryFilter filter;
 	void* userContext;
+	bool proceed;
 } WorldQueryContext;
 
 static bool TreeQueryCallback( int proxyId, uint64_t userData, void* context )
@@ -3199,8 +3200,8 @@ static bool TreeQueryCallback( int proxyId, uint64_t userData, void* context )
 	}
 
 	b3ShapeId id = { shapeId + 1, world->worldId, shape->generation };
-	bool result = worldContext->fcn( id, worldContext->userContext );
-	return result;
+	worldContext->proceed = worldContext->fcn( id, worldContext->userContext );
+	return worldContext->proceed;
 }
 
 b3TreeStats b3World_OverlapAABB( b3WorldId worldId, b3AABB aabb, b3QueryFilter filter, b3OverlapResultFcn* fcn, void* context )
@@ -3228,9 +3229,9 @@ b3TreeStats b3World_OverlapAABB( b3WorldId worldId, b3AABB aabb, b3QueryFilter f
 		context = &recWriter;
 	}
 
-	WorldQueryContext worldContext = { world, fcn, filter, context };
+	WorldQueryContext worldContext = { world, fcn, filter, context, true };
 
-	for ( int i = 0; i < b3_bodyTypeCount; ++i )
+	for ( int i = 0; i < b3_bodyTypeCount && worldContext.proceed; ++i )
 	{
 		b3TreeStats treeResult =
 			b3DynamicTree_Query( world->broadPhase.trees + i, aabb, filter.maskBits, false, TreeQueryCallback, &worldContext );
@@ -3249,17 +3250,9 @@ b3TreeStats b3World_OverlapAABB( b3WorldId worldId, b3AABB aabb, b3QueryFilter f
 	return treeStats;
 }
 
-typedef struct WorldRayOverlapContext
-{
-	WorldQueryContext query;
-	bool proceed;
-} WorldRayOverlapContext;
-
 static float TreeRayOverlapCallback( const b3RayCastInput* input, int proxyId, uint64_t userData, void* context )
 {
-	WorldRayOverlapContext* ctx = context;
-	ctx->proceed = TreeQueryCallback( proxyId, userData, &ctx->query );
-	return ctx->proceed ? input->maxFraction : 0.0f;
+	return TreeQueryCallback( proxyId, userData, context ) ? input->maxFraction : 0.0f;
 }
 
 b3TreeStats b3World_OverlapRay( b3WorldId worldId, b3Pos origin, b3Vec3 translation, b3QueryFilter filter,
@@ -3286,7 +3279,7 @@ b3TreeStats b3World_OverlapRay( b3WorldId worldId, b3Pos origin, b3Vec3 translat
 		context = &writer;
 	}
 	b3RayCastInput input = { b3ToVec3( origin ), translation, 1.0f };
-	WorldRayOverlapContext ctx = { { world, fcn, filter, context }, true };
+	WorldQueryContext ctx = { world, fcn, filter, context, true };
 	for ( int i = 0; i < b3_bodyTypeCount && ctx.proceed; ++i )
 	{
 		b3TreeStats tree = b3DynamicTree_RayCast( world->broadPhase.trees + i, &input, filter.maskBits, false,
@@ -3310,7 +3303,7 @@ b3TreeStats b3World_OverlapAABB_Static( b3WorldId worldId, b3AABB aabb, b3QueryF
 
 	b3World* world = b3GetWorldFromId( worldId );
 
-	WorldQueryContext worldContext = { world, fcn, filter, context };
+	WorldQueryContext worldContext = { world, fcn, filter, context, true };
 	return b3DynamicTree_QueryRelaxed( world->broadPhase.trees + b3_staticBody, aabb, filter.maskBits, false,
 									   TreeQueryCallback, &worldContext );
 }
@@ -3323,6 +3316,7 @@ typedef struct WorldOverlapContext
 	b3ShapeProxy proxy;
 	b3Pos origin;
 	void* userContext;
+	bool proceed;
 } WorldOverlapContext;
 
 static bool b3TreeOverlapCallback( int proxyId, uint64_t userData, void* context )
@@ -3354,8 +3348,8 @@ static bool b3TreeOverlapCallback( int proxyId, uint64_t userData, void* context
 	}
 
 	b3ShapeId id = { shape->id + 1, world->worldId, shape->generation };
-	bool result = worldContext->fcn( id, worldContext->userContext );
-	return result;
+	worldContext->proceed = worldContext->fcn( id, worldContext->userContext );
+	return worldContext->proceed;
 }
 
 b3TreeStats b3World_OverlapShape( b3WorldId worldId, b3Pos origin, const b3ShapeProxy* proxy, b3QueryFilter filter,
@@ -3388,10 +3382,10 @@ b3TreeStats b3World_OverlapShape( b3WorldId worldId, b3Pos origin, const b3Shape
 	// Bound the proxy in origin relative space then lift to a conservative world float box
 	b3AABB aabb = b3OffsetAABB( b3MakeAABB( proxy->points, proxy->count, proxy->radius ), origin );
 	WorldOverlapContext worldContext = {
-		world, fcn, filter, *proxy, origin, context,
+		world, fcn, filter, *proxy, origin, context, true,
 	};
 
-	for ( int i = 0; i < b3_bodyTypeCount; ++i )
+	for ( int i = 0; i < b3_bodyTypeCount && worldContext.proceed; ++i )
 	{
 		b3TreeStats treeResult = b3DynamicTree_Query( world->broadPhase.trees + i, aabb, filter.maskBits, false,
 													  b3TreeOverlapCallback, &worldContext );
@@ -3419,7 +3413,7 @@ b3TreeStats b3World_OverlapShape_Static( b3WorldId worldId, b3Pos origin, const 
 
 	b3AABB aabb = b3OffsetAABB( b3MakeAABB( proxy->points, proxy->count, proxy->radius ), origin );
 	WorldOverlapContext worldContext = {
-		world, fcn, filter, *proxy, origin, context,
+		world, fcn, filter, *proxy, origin, context, true,
 	};
 
 	return b3DynamicTree_QueryRelaxed( world->broadPhase.trees + b3_staticBody, aabb, filter.maskBits, false,
@@ -3434,6 +3428,7 @@ typedef struct WorldMoverContext
 	b3Capsule mover;
 	b3Pos origin;
 	void* userContext;
+	bool proceed;
 } WorldMoverContext;
 
 static bool TreeCollideCallback( int proxyId, uint64_t userData, void* context )
@@ -3465,7 +3460,8 @@ static bool TreeCollideCallback( int proxyId, uint64_t userData, void* context )
 	if ( count > 0 )
 	{
 		b3ShapeId id = { shape->id + 1, world->worldId, shape->generation };
-		return worldContext->fcn( id, buffer, count, worldContext->userContext );
+		worldContext->proceed = worldContext->fcn( id, buffer, count, worldContext->userContext );
+		return worldContext->proceed;
 	}
 
 	return true;
@@ -3506,10 +3502,10 @@ void b3World_CollideMover( b3WorldId worldId, b3Pos origin, const b3Capsule* mov
 	b3AABB aabb = b3OffsetAABB( relBox, origin );
 
 	WorldMoverContext worldContext = {
-		world, fcn, filter, *mover, origin, context,
+		world, fcn, filter, *mover, origin, context, true,
 	};
 
-	for ( int i = 0; i < b3_bodyTypeCount; ++i )
+	for ( int i = 0; i < b3_bodyTypeCount && worldContext.proceed; ++i )
 	{
 		b3DynamicTree_Query( world->broadPhase.trees + i, aabb, filter.maskBits, false, TreeCollideCallback, &worldContext );
 	}
@@ -3570,8 +3566,8 @@ static float RayCastCallback( const b3RayCastInput* input, int proxyId, uint64_t
 		float fraction = worldContext->fcn( id, point, output.normal, output.fraction, userMaterialId, triangleIndex, childIndex,
 											worldContext->userContext );
 
-		// The user may return -1 to skip this shape
-		if ( 0.0f <= fraction && fraction <= 1.0f )
+		// Skipping a hit or continuing must preserve any earlier clip across trees.
+		if ( 0.0f <= fraction && fraction < worldContext->fraction )
 		{
 			worldContext->fraction = fraction;
 		}
@@ -3785,8 +3781,8 @@ static float b3ShapeCastCallback( const b3BoxCastInput* input, int proxyId, uint
 		float fraction = worldContext->fcn( id, b3OffsetPos( worldContext->origin, output.point ), output.normal, output.fraction,
 											userMaterialId, triangleIndex, childIndex, worldContext->userContext );
 
-		// The user may return -1 to skip this shape
-		if ( 0.0f <= fraction && fraction <= 1.0f )
+		// Skipping a hit or continuing must preserve any earlier clip across trees.
+		if ( 0.0f <= fraction && fraction < worldContext->fraction )
 		{
 			worldContext->fraction = fraction;
 		}
