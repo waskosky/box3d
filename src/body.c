@@ -2117,6 +2117,26 @@ void b3Body_SetAwake( b3BodyId bodyId, bool awake )
 	world->locked = false;
 }
 
+static bool b3AllowsRequestedSleep( b3World* world, int bodyId )
+{
+	b3Body* peer = b3Array_Get( world->bodies, bodyId );
+	if ( peer->flags & b3_sleepRequested )
+	{
+		return true;
+	}
+
+	// An idle support can sleep with its riders. Never discard a kinematic drive.
+	if ( peer->type != b3_kinematicBody || ( peer->flags & b3_enableSleep ) == 0 )
+	{
+		return false;
+	}
+
+	const b3BodyState* driver = b3GetBodyState( world, peer );
+	b3Vec3 v = driver->linearVelocity;
+	b3Vec3 w = driver->angularVelocity;
+	return v.x == 0 && v.y == 0 && v.z == 0 && w.x == 0 && w.y == 0 && w.z == 0;
+}
+
 void b3Body_RequestSleep( b3BodyId bodyId )
 {
 	b3World* world = b3GetUnlockedWorld( bodyId.world0 );
@@ -2146,31 +2166,40 @@ void b3Body_RequestSleep( b3BodyId bodyId )
 		island = b3Array_Get( world->islands, body->islandId );
 	}
 
-	// Start next to this body so sequential requests don't rescan a growing prefix.
-	int index = body->islandIndex;
-	for ( int i = 1; i < island->bodies.count; ++i )
+	// A repeated request can be far from the only remaining active peer. Recheck
+	// the last blocking slot in this island, even if the previous request was in
+	// another island. A stale hint can only change the order of the search.
+	int count = island->bodies.count;
+	int hint = world->sleepBlockerIndex;
+	if ( hint < count && hint != body->islandIndex && !b3AllowsRequestedSleep( world, island->bodies.data[hint] ) )
 	{
-		index = index + 1 == island->bodies.count ? 0 : index + 1;
-		b3Body* peer = b3Array_Get( world->bodies, island->bodies.data[index] );
-		if ( peer->flags & b3_sleepRequested )
-		{
-			continue;
-		}
-
-		// An idle support can sleep with its riders. Never discard a kinematic drive.
-		if ( peer->type == b3_kinematicBody && ( peer->flags & b3_enableSleep ) != 0 )
-		{
-			const b3BodyState* driver = b3GetBodyState( world, peer );
-			b3Vec3 v = driver->linearVelocity;
-			b3Vec3 w = driver->angularVelocity;
-			if ( v.x == 0 && v.y == 0 && v.z == 0 && w.x == 0 && w.y == 0 && w.z == 0 )
-			{
-				continue;
-			}
-		}
-
 		world->locked = false;
 		return;
+	}
+
+	// Search outwards in both directions. A one-way walk revisits a growing
+	// run of requested bodies for every request in reverse attachment order.
+	int next = body->islandIndex;
+	int previous = next;
+	for ( int i = 1; i < count; ++i )
+	{
+		int index;
+		if ( i & 1 )
+		{
+			next = next + 1 == count ? 0 : next + 1;
+			index = next;
+		}
+		else
+		{
+			previous = previous == 0 ? count - 1 : previous - 1;
+			index = previous;
+		}
+		if ( !b3AllowsRequestedSleep( world, island->bodies.data[index] ) )
+		{
+			world->sleepBlockerIndex = index;
+			world->locked = false;
+			return;
+		}
 	}
 
 	b3TrySleepIsland( world, body->islandId );

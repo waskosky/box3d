@@ -956,9 +956,83 @@ static int IndividualSleepRequests( void )
 	return 0;
 }
 
+static int BatchSleepRequests( void )
+{
+	b3WorldDef wd = b3DefaultWorldDef();
+	wd.gravity = b3Vec3_zero;
+	b3WorldId world = b3CreateWorld( &wd );
+	b3BodyDef bd = b3DefaultBodyDef();
+	bd.type = b3_dynamicBody;
+	b3ShapeDef sd = b3DefaultShapeDef();
+	b3Sphere sphere = { b3Vec3_zero, 0.25f };
+	b3SphericalJointDef jd = b3DefaultSphericalJointDef();
+	jd.base.localFrameA.p.x = 1.0f;
+
+	// A split can leave the last blocking slot out of range or occupied by a different body.
+	enum { count = 9 };
+	b3BodyId bodies[count];
+	b3JointId links[count - 1];
+	for ( int i = 0; i < count; ++i )
+	{
+		bd.position.x = (float)i;
+		bodies[i] = b3CreateBody( world, &bd );
+		b3CreateSphereShape( bodies[i], &sd, &sphere );
+		if ( i > 0 )
+		{
+			jd.base.bodyIdA = bodies[i - 1];
+			jd.base.bodyIdB = bodies[i];
+			links[i - 1] = b3CreateSphericalJoint( world, &jd );
+		}
+	}
+
+	// Request sleep for all but the last body, then cancel one previous request.
+	// Every possible peer must be checked, including the opposite one for even sizes.
+	for ( int n = count; n >= count - 1; --n )
+	{
+		if ( n != count )
+		{
+			// The request must run on the awake island to resolve the pending split.
+			b3Body_SetAwake( bodies[0], true );
+			b3DestroyJoint( links[n - 1], false );
+			b3Body_RequestSleep( bodies[n] );
+			ENSURE( !b3Body_IsAwake( bodies[n] ) );
+		}
+		for ( int blocker = 0; blocker < n - 1; ++blocker )
+		{
+			b3Body_SetAwake( bodies[0], true );
+			for ( int i = 0; i < n - 1; ++i )
+			{
+				b3Body_RequestSleep( bodies[i] );
+			}
+			ENSURE( b3World_GetAwakeBodyCount( world ) == n );
+			b3Body_SetLinearVelocity( bodies[blocker], (b3Vec3){ 2, 0, 0 } );
+			b3Body_RequestSleep( bodies[n - 1] );
+			b3Body_RequestSleep( bodies[n - 1] );
+			ENSURE( b3World_GetAwakeBodyCount( world ) == n );
+			ENSURE( b3Body_GetLinearVelocity( bodies[blocker] ).x == 2.0f );
+			b3Body_RequestSleep( bodies[blocker] );
+			ENSURE( b3World_GetAwakeBodyCount( world ) == 0 );
+		}
+	}
+
+	// Interleave a one-body island with a reverse-order batch.
+	b3Body_SetAwake( bodies[0], true );
+	for ( int i = count - 2; i >= 0; --i )
+	{
+		b3Body_SetAwake( bodies[count - 1], true );
+		b3Body_RequestSleep( bodies[i] );
+		b3Body_RequestSleep( bodies[count - 1] );
+		ENSURE( b3World_GetAwakeBodyCount( world ) == ( i == 0 ? 0 : count - 1 ) );
+	}
+
+	b3DestroyWorld( world );
+	return 0;
+}
+
 int BodyTest( void )
 {
 	RUN_SUBTEST( IndividualSleepRequests );
+	RUN_SUBTEST( BatchSleepRequests );
 	RUN_SUBTEST( ChangeJointedBodyType );
 	RUN_SUBTEST( StaticOnlyShapesKeepBodyType );
 	RUN_SUBTEST( StaleMoveIndexSleep );

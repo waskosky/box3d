@@ -179,6 +179,9 @@ typedef struct b3World
 	b3Array( b3EditContact ) editContacts;
 	int editBodyId;
 
+	// A search hint only. Always checked against the current island and live peer state.
+	int sleepBlockerIndex;
+
 	// Used to create stable ids for islands
 	b3IdPool islandIdPool;
 
