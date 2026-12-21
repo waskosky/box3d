@@ -636,6 +636,57 @@ static int TestHitEventSubscriptions( void )
 	return 0;
 }
 
+// An idle listener must not make unrelated contacts snapshot the entire awake set.
+static int TestIdleHitListener( void )
+{
+	b3WorldDef def = b3DefaultWorldDef();
+	def.gravity = b3Vec3_zero;
+	def.enableSleep = false;
+	b3WorldId id = b3CreateWorld( &def );
+	b3ShapeDef sd = b3DefaultShapeDef();
+	b3Sphere sphere = { { 0 }, 0.5f };
+	b3BodyDef bd = b3DefaultBodyDef();
+	bd.type = b3_dynamicBody;
+	b3BodyId a = b3CreateBody( id, &bd );
+	b3ShapeId shapeA = b3CreateSphereShape( a, &sd, &sphere );
+	bd.position.x = 1.0f;
+	b3BodyId b = b3CreateBody( id, &bd );
+	b3CreateSphereShape( b, &sd, &sphere );
+
+	b3ShapeId idle = { 0 };
+	for ( int i = 0; i < 256; ++i )
+	{
+		bd.position.x = 4.0f + 2.0f * i;
+		idle = b3CreateSphereShape( b3CreateBody( id, &bd ), &sd, &sphere );
+	}
+
+	for ( int i = 0; i < 4; ++i )
+	{
+		b3World_Step( id, 1.0f / 60.0f, 4 );
+	}
+	int peak = b3World_GetCounters( id ).stackUsed;
+	b3Shape_EnableHitEvents( idle, true );
+	b3World_Step( id, 1.0f / 60.0f, 4 );
+	ENSURE( b3World_GetCounters( id ).recycledContactCount == 1 );
+	ENSURE( b3World_GetCounters( id ).stackUsed == peak );
+
+	// Refresh the subscription, then hit on a recycled pair. Only A listens.
+	b3Shape_EnableHitEvents( shapeA, true );
+	b3World_Step( id, 1.0f / 60.0f, 4 );
+	b3Body_SetLinearVelocity( a, (b3Vec3){ 2.0f, 0.0f, 0.0f } );
+	b3Body_SetLinearVelocity( b, (b3Vec3){ -3.0f, 0.0f, 0.0f } );
+	b3World_Step( id, 1.0f / 60.0f, 4 );
+	ENSURE( b3World_GetCounters( id ).recycledContactCount == 1 );
+	b3ContactEvents events = b3World_GetContactEvents( id );
+	ENSURE( events.hitCount == 1 );
+	b3ContactHitEvent hit = events.hitEvents[0];
+	bool aFirst = B3_ID_EQUALS( shapeA, hit.shapeIdA );
+	ENSURE( hit.linearVelocityA.x == ( aFirst ? 2.0f : -3.0f ) );
+	ENSURE( hit.linearVelocityB.x == ( aFirst ? -3.0f : 2.0f ) );
+	b3DestroyWorld( id );
+	return 0;
+}
+
 static int TestHitEvents( void )
 {
 	b3WorldDef worldDef = b3DefaultWorldDef();
@@ -2653,6 +2704,7 @@ int WorldTest( void )
 	RUN_SUBTEST( TestContactEvents );
 	RUN_SUBTEST( TestHitEvents );
 	RUN_SUBTEST( TestHitEventSubscriptions );
+	RUN_SUBTEST( TestIdleHitListener );
 	RUN_SUBTEST( TestCompoundHitEvents );
 	RUN_SUBTEST( TestCompoundContactMaterials );
 	RUN_SUBTEST( TestBodyShapeSurfaceMaterial );

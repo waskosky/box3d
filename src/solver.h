@@ -291,6 +291,7 @@ typedef struct b3StepContext
 	// Pre-step velocities of awake bodies for hit events, allocated on world->stack
 	b3BodyVelocity* hitVelocities;
 	bool saveHitVelocities;
+	bool mayHaveHitContacts;
 
 	b3AtomicInt anyRestitution;
 

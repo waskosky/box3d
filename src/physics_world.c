@@ -669,6 +669,7 @@ static void b3CollideTask( int startIndex, int endIndex, int workerIndex, void* 
 	// Touching contacts are in the constraint graph and the contact solver prepare stage
 	// updates recycled manifolds. This only works if the solver runs.
 	bool deferRecycledUpdate = stepContext->solveSkipped == false;
+	uint32_t touchingFlags = 0;
 
 	// Two stage prefetch. The header is prefetched first so the second stage can read
 	// the manifold count, body sim indices, and shape ids.
@@ -773,6 +774,7 @@ static void b3CollideTask( int startIndex, int endIndex, int workerIndex, void* 
 					int manifoldCount = contact->manifoldCount;
 					if ( manifoldCount > 0 )
 					{
+						touchingFlags |= contact->flags;
 						if ( deferRecycledUpdate )
 						{
 							// The contact solver updates the separation while it loads the manifolds.
@@ -841,6 +843,7 @@ static void b3CollideTask( int startIndex, int endIndex, int workerIndex, void* 
 
 		if ( touching )
 		{
+			touchingFlags |= contact->flags;
 			int manifoldCount = contact->manifoldCount;
 			b3Manifold* manifolds = contact->manifolds;
 			for ( int manifoldIndex = 0; manifoldIndex < manifoldCount; ++manifoldIndex )
@@ -857,6 +860,7 @@ static void b3CollideTask( int startIndex, int endIndex, int workerIndex, void* 
 		}
 	}
 
+	taskContext->touchingFlags |= touchingFlags;
 	b3TracyCZoneEnd( collide_task );
 }
 
@@ -953,6 +957,7 @@ static void b3BeginCollide( b3StepContext* context )
 		taskContext->satCallCount = 0;
 		taskContext->satCacheHitCount = 0;
 		taskContext->recycledContactCount = 0;
+		taskContext->touchingFlags = 0;
 		memset( taskContext->manifoldCounts, 0, sizeof( taskContext->manifoldCounts ) );
 	}
 
@@ -983,6 +988,7 @@ static void b3EndCollide( b3StepContext* context )
 
 	// Bitwise OR all contact bits
 	b3BitSet* bitSet = &world->taskContexts.data[0].contactStateBitSet;
+	uint32_t touchingFlags = world->taskContexts.data[0].touchingFlags;
 	world->satCallCount = satMultiplier * world->taskContexts.data[0].satCallCount;
 	world->satCacheHitCount = satMultiplier * world->taskContexts.data[0].satCacheHitCount;
 	memcpy( world->manifoldCounts, world->taskContexts.data[0].manifoldCounts, B3_MAX_MANIFOLDS * sizeof( int ) );
@@ -990,6 +996,7 @@ static void b3EndCollide( b3StepContext* context )
 	for ( int i = 1; i < world->workerCount; ++i )
 	{
 		b3InPlaceUnion( bitSet, &world->taskContexts.data[i].contactStateBitSet );
+		touchingFlags |= world->taskContexts.data[i].touchingFlags;
 		world->satCallCount += world->taskContexts.data[i].satCallCount;
 		world->satCacheHitCount += world->taskContexts.data[i].satCacheHitCount;
 		for ( int j = 0; j < B3_MAX_MANIFOLDS; ++j )
@@ -1010,6 +1017,8 @@ static void b3EndCollide( b3StepContext* context )
 
 	const b3Shape* shapes = world->shapes.data;
 	uint16_t worldId = world->worldId;
+
+	int awakeCount = b3GetSolverSet( world, b3_awakeSet )->bodySims.count;
 
 	// Process contact state changes. Iterate over set bits
 	for ( uint32_t k = 0; k < bitSet->blockCount; ++k )
@@ -1103,6 +1112,11 @@ static void b3EndCollide( b3StepContext* context )
 			bits = bits & ( bits - 1 );
 		}
 	}
+
+	// Linking a new contact can wake a sleeping set. Its existing constraints
+	// joined the graph after the narrow phase, so keep the full hit path then.
+	bool wokeBodies = b3GetSolverSet( world, b3_awakeSet )->bodySims.count > awakeCount;
+	context->mayHaveHitContacts = ( touchingFlags & b3_simEnableHitEvent ) != 0 || wokeBodies;
 
 	b3ValidateSolverSets( world );
 	b3ValidateContacts( world );

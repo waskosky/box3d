@@ -92,6 +92,9 @@ typedef struct b3TaskContext
 	// Fast-path flag: true when this worker set at least one bit in hitEventBitSet this step.
 	bool hasHitEvents;
 
+	// Union of flags on touching contacts processed by this worker in the narrow phase.
+	uint32_t touchingFlags;
+
 	// Used to put islands to sleep
 	b3BitSet awakeIslandBitSet;
 

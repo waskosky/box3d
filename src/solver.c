@@ -1575,12 +1575,11 @@ bool b3BeginSolve( b3World* world, b3StepContext* stepContext )
 		}
 		int activeColorCount = c;
 
-		// A hit needs both velocities even when only one shape opted in.
-		// Reuse the constraint counts: isolated bodies and joints cannot produce hits.
 		b3GraphColor* overflow = colors + B3_OVERFLOW_INDEX;
 		int overflowCount = overflow->contacts.count;
-		bool haveContacts = wideContactCount != 0 || meshContactCount != 0 || overflowCount != 0;
-		if ( world->hitEventShapeCount != 0 && haveContacts )
+
+		// A subscribed pair needs both velocities even if only one shape opted in.
+		if ( world->hitEventShapeCount != 0 && stepContext->mayHaveHitContacts )
 		{
 			stepContext->hitVelocities =
 				b3StackAlloc( &world->stack, awakeBodyCount * sizeof( b3BodyVelocity ), "hit velocities" );
@@ -1894,7 +1893,7 @@ bool b3BeginSolve( b3World* world, b3StepContext* stepContext )
 		{
 			b3TaskContext* taskContext = b3Array_Get( world->taskContexts, i );
 			b3SetBitCountAndClear( &taskContext->jointStateBitSet, jointIdCapacity );
-			if ( haveContacts )
+			if ( stepContext->mayHaveHitContacts )
 			{
 				b3SetBitCountAndClear( &taskContext->hitEventBitSet, contactIdCapacity );
 			}
