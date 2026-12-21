@@ -1254,6 +1254,35 @@ static int HullCapsuleFaceDeepTest( void )
 	return 0;
 }
 
+static int CapsuleTriangleDistanceTest( void )
+{
+	const b3Vec3 triangle[3] = { { -2.0f, 0.0f, -2.0f }, { 0.0f, 0.0f, 2.0f }, { 2.0f, 0.0f, -2.0f } };
+	b3LocalManifoldPoint points[2];
+	b3LocalManifold manifold = { 0 };
+	manifold.points = points;
+	b3SimplexCache cache = { 0 };
+	b3Capsule capsule = { { -0.5f, 0.5f, 0.0f }, { 0.5f, 0.5f, 0.0f }, 0.25f };
+
+	// A larger query margin may need the distance even when the contact manifold is empty.
+	float d = b3CollideTriangleAndCapsuleWithDistance( &manifold, 2, triangle, &capsule, &cache );
+	ENSURE_SMALL( d - 0.5f, 1e-5f );
+	ENSURE( manifold.pointCount == 0 );
+
+	// Bring the segment into contact, reusing the first query's simplex.
+	capsule.center1.y = capsule.center2.y = 0.2f;
+	d = b3CollideTriangleAndCapsuleWithDistance( &manifold, 2, triangle, &capsule, &cache );
+	ENSURE_SMALL( d - 0.2f, 1e-5f );
+	ENSURE( manifold.pointCount == 2 );
+	ENSURE_SMALL( MinSeparation( &manifold ) - ( d - capsule.radius ), 1e-5f );
+
+	ENSURE( b3CollideTriangleAndCapsuleWithDistance( &manifold, 1, triangle, &capsule, &cache ) == -1.0f );
+	ENSURE( manifold.pointCount == 0 );
+	capsule.center1.y = capsule.center2.y = -0.2f;
+	ENSURE( b3CollideTriangleAndCapsuleWithDistance( &manifold, 2, triangle, &capsule, &cache ) == -1.0f );
+	ENSURE( manifold.pointCount == 0 );
+	return 0;
+}
+
 static int CheckSpeculativePoints( const b3LocalManifold* manifold, float gap )
 {
 	ENSURE( manifold->pointCount > 0 );
@@ -1389,6 +1418,7 @@ int ManifoldTest( void )
 	RUN_SUBTEST( TriangleHullEdgeSweepTest );
 	RUN_SUBTEST( CapsuleTriangleEdgeDeepTest );
 	RUN_SUBTEST( CapsuleTriangleFaceDeepTest );
+	RUN_SUBTEST( CapsuleTriangleDistanceTest );
 	RUN_SUBTEST( HullCapsuleFaceDeepTest );
 	RUN_SUBTEST( SphereHullSeamTest );
 	RUN_SUBTEST( CapsuleHullSeamTest );

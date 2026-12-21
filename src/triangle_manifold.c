@@ -367,11 +367,17 @@ static void b3BuildTriangleAndCapsuleEdgeContact( b3LocalManifold* manifold, con
 void b3CollideTriangleAndCapsule( b3LocalManifold* manifold, int capacity, const b3Vec3* triangleA, const b3Capsule* capsuleB,
 								  b3SimplexCache* cache )
 {
+	b3CollideTriangleAndCapsuleWithDistance( manifold, capacity, triangleA, capsuleB, cache );
+}
+
+float b3CollideTriangleAndCapsuleWithDistance( b3LocalManifold* manifold, int capacity, const b3Vec3* triangleA,
+											   const b3Capsule* capsuleB, b3SimplexCache* cache )
+{
 	manifold->pointCount = 0;
 
 	if ( capacity < 2 )
 	{
-		return;
+		return -1.0f;
 	}
 
 	b3Vec3 v1 = triangleA[0], v2 = triangleA[1], v3 = triangleA[2];
@@ -382,7 +388,7 @@ void b3CollideTriangleAndCapsule( b3LocalManifold* manifold, int capacity, const
 	if ( offset < 0.0f )
 	{
 		// Cull back side collision
-		return;
+		return -1.0f;
 	}
 
 	b3DistanceInput distanceInput;
@@ -397,7 +403,7 @@ void b3CollideTriangleAndCapsule( b3LocalManifold* manifold, int capacity, const
 	if ( distanceOutput.distance > radius + speculativeDistance )
 	{
 		// Shapes are separated, persist the cache
-		return;
+		return distanceOutput.distance;
 	}
 
 	if ( distanceOutput.distance > 100.0f * FLT_EPSILON )
@@ -445,7 +451,7 @@ void b3CollideTriangleAndCapsule( b3LocalManifold* manifold, int capacity, const
 				mp->separation = distance2 - radius;
 				mp->pair = segment[1].pair;
 
-				return;
+				return distanceOutput.distance;
 			}
 		}
 
@@ -462,7 +468,7 @@ void b3CollideTriangleAndCapsule( b3LocalManifold* manifold, int capacity, const
 		mp->separation = distanceOutput.distance - radius;
 		mp->pair = b3FeaturePair_single;
 
-		return;
+		return distanceOutput.distance;
 	}
 
 	// Deep penetration
@@ -471,14 +477,14 @@ void b3CollideTriangleAndCapsule( b3LocalManifold* manifold, int capacity, const
 	if ( faceQuery.separation > radius )
 	{
 		// Shapes are separated. Should be impossible for a reasonable capsule radius.
-		return;
+		return distanceOutput.distance;
 	}
 
 	b3SeparatingAxis edgeQuery = b3QueryTriangleAndCapsuleEdges( triangleA, plane, capsuleB );
 	if ( edgeQuery.separation > radius )
 	{
 		// Shapes are separated. Should be impossible for a reasonable capsule radius.
-		return;
+		return distanceOutput.distance;
 	}
 
 	// Create face contact
@@ -494,7 +500,7 @@ void b3CollideTriangleAndCapsule( b3LocalManifold* manifold, int capacity, const
 	if ( edgeQuery.indexA == B3_NULL_INDEX )
 	{
 		// No valid edge contact.
-		return;
+		return distanceOutput.distance;
 	}
 
 	// Face contact can be empty if it does not realize the axis of minimum penetration.
@@ -506,6 +512,7 @@ void b3CollideTriangleAndCapsule( b3LocalManifold* manifold, int capacity, const
 		// Edge contact
 		b3BuildTriangleAndCapsuleEdgeContact( manifold, triangleA, plane, capsuleB, edgeQuery );
 	}
+	return distanceOutput.distance;
 }
 
 static inline int b3GetTriangleSupport( b3Vec3* points, b3Vec3 direction )

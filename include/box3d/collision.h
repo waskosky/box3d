@@ -689,6 +689,12 @@ B3_API void b3CollideHulls( b3LocalManifold* manifold, int capacity, const b3Hul
 B3_API void b3CollideTriangleAndCapsule( b3LocalManifold* manifold, int capacity, const b3Vec3* triangleA,
 										 const b3Capsule* capsuleB, b3SimplexCache* cache );
 
+/// Same manifold and cache as b3CollideTriangleAndCapsule. Returns the GJK distance from the
+/// triangle to the capsule segment before applying the radius, even outside the speculative margin.
+/// Returns -1 if the triangle faces away or capacity is less than two and no distance was computed.
+B3_API float b3CollideTriangleAndCapsuleWithDistance( b3LocalManifold* manifold, int capacity, const b3Vec3* triangleA,
+													  const b3Capsule* capsuleB, b3SimplexCache* cache );
+
 /// Collide a triangle and hull. Normal points from triangle to hull.
 B3_API void b3CollideTriangleAndHull( b3LocalManifold* manifold, int capacity, b3Vec3 v1, b3Vec3 v2, b3Vec3 v3,
 									  const b3HullData* hullB, b3SATCache* cache, bool enableSpeculative );
