@@ -41,25 +41,11 @@ static b3MeshNode* b3GetMeshNodesWrite( b3MeshData* mesh )
 	return (b3MeshNode*)( (intptr_t)mesh + mesh->nodeOffset );
 }
 
-static b3MeshNode* b3GetLeftChildWrite( b3MeshNode* node )
-{
-	// The left child follows its parent.
-	B3_ASSERT( !b3IsLeaf( node ) );
-	return node + 1;
-}
-
 static const b3MeshNode* b3GetLeftChild( const b3MeshNode* node )
 {
 	// The left child follows its parent.
 	B3_ASSERT( !b3IsLeaf( node ) );
 	return node + 1;
-}
-
-static b3MeshNode* b3GetRightChildWrite( b3MeshNode* node )
-{
-	// We store the offset of the right child relative to its parent
-	B3_ASSERT( !b3IsLeaf( node ) );
-	return node + node->data.asNode.childOffset;
 }
 
 static const b3MeshNode* b3GetRightChild( const b3MeshNode* node )
@@ -73,12 +59,6 @@ static const b3MeshNode* b3GetRoot( const b3MeshData* mesh )
 {
 	// The first node is the root
 	return b3GetMeshNodes( mesh );
-}
-
-static b3MeshNode* b3GetRootWrite( b3MeshData* mesh )
-{
-	// The first node is the root
-	return b3GetMeshNodesWrite( mesh );
 }
 
 static b3MeshTriangle* b3GetMeshTrianglesWrite( b3MeshData* mesh )
@@ -1041,26 +1021,19 @@ static int b3BuildRecursive( b3Array( b3MeshNode ) * nodes, int count, b3Primiti
 	return index;
 }
 
-static bool b3SortMeshTriangles( b3MeshData* mesh )
+// b3BuildRecursive partitions contiguous primitive ranges, visiting the left
+// range first. The triangles and materials are already in depth-first order.
+// Check that invariant and the traversal stack limit without copying either array.
+static bool b3CheckMeshTraversal( const b3MeshData* mesh )
 {
-	b3MeshTriangle* triangles = b3GetMeshTrianglesWrite( mesh );
-	uint8_t* materialIndices = b3GetMeshMaterialIndicesWrite( mesh );
-
-	// Sort triangles in depth-first-order
-	int offset = 0;
-	b3Array( b3MeshTriangle ) tempTriangles;
-	b3Array_CreateN( tempTriangles, mesh->triangleCount );
-
-	b3Array( uint8_t ) tempMaterialIndices;
-	b3Array_CreateN( tempMaterialIndices, mesh->triangleCount );
-
+	uint32_t offset = 0;
 	int count = 0;
-	b3MeshNode* stack[B3_MESH_STACK_SIZE];
-	stack[count++] = b3GetRootWrite( mesh );
+	const b3MeshNode* stack[B3_MESH_STACK_SIZE];
+	stack[count++] = b3GetRoot( mesh );
 
 	while ( count > 0 )
 	{
-		b3MeshNode* node = stack[--count];
+		const b3MeshNode* node = stack[--count];
 
 		if ( b3IsLeaf( node ) == false )
 		{
@@ -1069,38 +1042,21 @@ static bool b3SortMeshTriangles( b3MeshData* mesh )
 				return false;
 			}
 
-			stack[count++] = b3GetRightChildWrite( node );
-			stack[count++] = b3GetLeftChildWrite( node );
+			stack[count++] = b3GetRightChild( node );
+			stack[count++] = b3GetLeftChild( node );
 		}
 		else
 		{
-			int triangleCount = node->data.asLeaf.triangleCount;
-			int triangleOffset = node->triangleOffset;
-
-			for ( int triangle = 0; triangle < triangleCount; ++triangle )
+			if ( node->triangleOffset != offset )
 			{
-				int index = triangleOffset + triangle;
-				b3Array_Push( tempTriangles, triangles[index] );
-				b3Array_Push( tempMaterialIndices, materialIndices[index] );
+				return false;
 			}
 
-			node->triangleOffset = offset;
-			offset += triangleCount;
+			offset += node->data.asLeaf.triangleCount;
 		}
 	}
 
-	B3_ASSERT( offset == tempTriangles.count );
-	B3_ASSERT( tempTriangles.count == mesh->triangleCount );
-	B3_ASSERT( tempMaterialIndices.count == mesh->triangleCount );
-
-	// Copy sorted triangle array back to tree
-	memcpy( triangles, tempTriangles.data, mesh->triangleCount * sizeof( b3MeshTriangle ) );
-	memcpy( materialIndices, tempMaterialIndices.data, mesh->triangleCount * sizeof( uint8_t ) );
-
-	b3Array_Destroy( tempTriangles );
-	b3Array_Destroy( tempMaterialIndices );
-
-	return true;
+	return offset == (uint32_t)mesh->triangleCount;
 }
 
 typedef struct
@@ -2067,6 +2023,8 @@ static b3MeshData* b3AppendVertexRings( b3MeshData* mesh, const b3Vec3* normals 
 		fans[cursors[triangles[i].index3]++] = i;
 	}
 
+	B3_FREE( cursors, int, vertexCount );
+
 	for ( int i = 0; i < vertexCount; ++i )
 	{
 		stamps[i] = B3_NULL_INDEX;
@@ -2131,7 +2089,15 @@ static b3MeshData* b3AppendVertexRings( b3MeshData* mesh, const b3Vec3* normals 
 	ringStarts[vertexCount] = (int)offset;
 	entryStarts[vertexCount] = encoder.count;
 
+	B3_FREE( stamps, int, vertexCount );
+	B3_FREE( fans, int, ( 3 * triangleCount ) );
+	B3_FREE( fanStarts, int, ( vertexCount + 1 ) );
+
 	b3EncodeRingEntries( &encoder );
+
+	B3_FREE( encoder.z, float, encoder.capacity );
+	B3_FREE( encoder.y, float, encoder.capacity );
+	B3_FREE( encoder.x, float, encoder.capacity );
 
 	// We now have the required space, grow the blob.
 	size_t byteCount = ringOffset + b3AlignUp8( offset - ringOffset );
@@ -2164,14 +2130,7 @@ static b3MeshData* b3AppendVertexRings( b3MeshData* mesh, const b3Vec3* normals 
 	B3_FREE( cliffCounts, int, vertexCount );
 	B3_FREE( entryStarts, int, ( vertexCount + 1 ) );
 	B3_FREE( encoder.entries, b3VertexRingEntry, encoder.capacity );
-	B3_FREE( encoder.z, float, encoder.capacity );
-	B3_FREE( encoder.y, float, encoder.capacity );
-	B3_FREE( encoder.x, float, encoder.capacity );
 	B3_FREE( ringStarts, int, ( vertexCount + 1 ) );
-	B3_FREE( stamps, int, vertexCount );
-	B3_FREE( cursors, int, vertexCount );
-	B3_FREE( fans, int, ( 3 * triangleCount ) );
-	B3_FREE( fanStarts, int, ( vertexCount + 1 ) );
 
 	return result;
 }
@@ -2761,16 +2720,15 @@ b3MeshData* b3CreateMesh( const b3MeshDef* def, int* degenerateTriangleIndices, 
 		}
 	}
 
-	// Sort triangle in DFS order. Casts and volume queries will return sorted arrays.
-	// This also sorts material indices, but not the materials.
-	// This can fail if the BVH height is too large.
-	bool success = b3SortMeshTriangles( mesh );
-	if ( success == false )
+	// Mesh storage now owns all geometry. Release the builder arrays before
+	// allocating edge adjacency and vertex ring scratch space.
+	b3Array_Destroy( tempNodes );
+	b3Array_Destroy( primitives );
+	b3Array_Destroy( indices );
+	b3Array_Destroy( vertices );
+
+	if ( b3CheckMeshTraversal( mesh ) == false )
 	{
-		b3Array_Destroy( tempNodes );
-		b3Array_Destroy( primitives );
-		b3Array_Destroy( indices );
-		b3Array_Destroy( vertices );
 		b3Free( mesh, byteCount );
 		return NULL;
 	}
@@ -2789,11 +2747,6 @@ b3MeshData* b3CreateMesh( const b3MeshDef* def, int* degenerateTriangleIndices, 
 
 	B3_VALIDATE( b3IsNonDegenerate( mesh, minArea ) );
 	B3_VALIDATE( b3IsConsistent( mesh ) );
-
-	b3Array_Destroy( tempNodes );
-	b3Array_Destroy( primitives );
-	b3Array_Destroy( indices );
-	b3Array_Destroy( vertices );
 
 	mesh->hash = 0;
 	mesh->hash = b3Hash64NonZero( (uint8_t*)mesh, mesh->byteCount );

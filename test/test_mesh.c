@@ -167,6 +167,64 @@ static int MeshDenseStride( void )
 	return 0;
 }
 
+static bool VisitMeshInOrder( b3Vec3 a, b3Vec3 b, b3Vec3 c, int index, void* context )
+{
+	B3_UNUSED( a, b, c );
+	int* next = context;
+	if ( index != *next )
+	{
+		return false;
+	}
+	*next += 1;
+	return true;
+}
+
+// Scramble spatial order and omit a degenerate triangle in the middle.
+// The builder must keep each material with its triangle across leaf splits.
+static int MeshTraversalOrder( void )
+{
+	enum { count = 17 };
+	b3Vec3 vertices[3 * count];
+	int32_t indices[3 * count];
+	uint8_t materials[count];
+	for ( int i = 0; i < count; ++i )
+	{
+		float x = 2.0f * ( ( 7 * i ) % count );
+		vertices[3 * i] = (b3Vec3){ x, 0, 0 };
+		vertices[3 * i + 1] = (b3Vec3){ x, 0, 1 };
+		vertices[3 * i + 2] = (b3Vec3){ x + 1, 0, 0 };
+		indices[3 * i] = 3 * i;
+		indices[3 * i + 1] = 3 * i + 1;
+		indices[3 * i + 2] = 3 * i + 2;
+		materials[i] = (uint8_t)( i + 1 );
+	}
+	vertices[3 * 8 + 2] = vertices[3 * 8];
+
+	int64_t base = b3GetByteCount();
+	for ( int mode = 0; mode < 4; ++mode )
+	{
+		b3MeshDef def = { .vertices = vertices, .indices = indices, .materialIndices = materials, .vertexCount = 3 * count,
+						  .triangleCount = count, .useMedianSplit = ( mode & 1 ) != 0, .identifyEdges = ( mode & 2 ) != 0 };
+		int skipped = -1;
+		b3MeshData* data = b3CreateMesh( &def, &skipped, 1 );
+		ENSURE( data != NULL && data->nodeCount > 1 && data->triangleCount == count - 1 && skipped == 8 );
+		ENSURE( b3GetByteCount() == base + data->byteCount );
+		for ( int i = 0; i < data->triangleCount; ++i )
+		{
+			int source = b3GetMeshTriangles( data )[i].index1 / 3;
+			ENSURE( source != skipped && b3GetMeshMaterialIndices( data )[i] == materials[source] );
+		}
+
+		b3Mesh mesh = { .data = data, .scale = b3Vec3_one };
+		int visited = 0;
+		b3QueryMesh( &mesh, data->bounds, VisitMeshInOrder, &visited );
+		ENSURE( visited == data->triangleCount );
+		b3DestroyMesh( data );
+		ENSURE( b3GetByteCount() == base );
+	}
+	return 0;
+}
+
 // Interleaved input must bake to exactly the same mesh as dense input
 static int MeshFatStride( void )
 {
@@ -1569,6 +1627,7 @@ int MeshTest( void )
 	RUN_SUBTEST( MeshSharedEdgeRay );
 	RUN_SUBTEST( MeshTwoSidedRay );
 	RUN_SUBTEST( MeshDenseStride );
+	RUN_SUBTEST( MeshTraversalOrder );
 	RUN_SUBTEST( MeshFatStride );
 	RUN_SUBTEST( MeshStrideWeld );
 	RUN_SUBTEST( MeshClockWise );
