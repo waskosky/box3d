@@ -225,6 +225,74 @@ static int MeshTraversalOrder( void )
 	return 0;
 }
 
+static int MeshStructured( void )
+{
+	enum { columns = 7, rows = 5, stride = columns + 1, count = columns * rows * 2 };
+	b3Vec3 vertices[stride * ( rows + 1 )];
+	int32_t indices[3 * count];
+	uint8_t materials[count];
+	for ( int z = 0; z <= rows; ++z )
+	{
+		for ( int x = 0; x <= columns; ++x )
+		{
+			int i = z * stride + x;
+			vertices[i] = (b3Vec3){ 2.0f * x, (float)( ( x * z + z ) % 4 ), 0.75f * z };
+			if ( z < rows && x < columns )
+			{
+				int t = 2 * ( z * columns + x );
+				int32_t pair[6] = { i, i + stride, i + 1, i + 1, i + stride, i + stride + 1 };
+				memcpy( indices + 3 * t, pair, sizeof( pair ) );
+				materials[t] = (uint8_t)t;
+				materials[t + 1] = (uint8_t)( t + 1 );
+			}
+		}
+	}
+
+	int64_t base = b3GetByteCount();
+	b3MeshDef def = { .vertices = vertices, .indices = indices, .vertexCount = stride * ( rows + 1 ),
+					  .triangleCount = count, .materialIndices = materials, .identifyEdges = true };
+	ENSURE( b3CreateStructuredMesh( NULL, columns ) == NULL );
+	ENSURE( b3CreateStructuredMesh( &def, 0 ) == NULL );
+	ENSURE( b3CreateStructuredMesh( &def, columns + 1 ) == NULL );
+	ENSURE( b3CreateStructuredMesh( &def, INT32_MAX ) == NULL );
+	b3MeshData* reference = b3CreateMesh( &def, NULL, 0 );
+	b3MeshData* data = b3CreateStructuredMesh( &def, columns );
+	b3MeshData* replay = b3CreateStructuredMesh( &def, columns );
+	ENSURE( reference && data && replay && data->triangleCount == count );
+	ENSURE( data->hash == replay->hash && data->byteCount == replay->byteCount );
+	ENSURE( memcmp( data, replay, data->byteCount ) == 0 );
+	b3DestroyMesh( replay );
+	b3Mesh ordinary = { .data = reference, .scale = b3Vec3_one };
+	b3Mesh structured = { .data = data, .scale = b3Vec3_one };
+	int visited = 0;
+	b3QueryMesh( &structured, data->bounds, VisitMeshInOrder, &visited );
+	ENSURE( visited == count );
+	for ( int t = 0; t < count; ++t )
+	{
+		int cell = t / 2;
+		float offset = ( t & 1 ) ? 0.75f : 0.25f;
+		b3RayCastInput ray = { .origin = { 2.0f * ( cell % columns + offset ), 5.0f, 0.75f * ( cell / columns + offset ) },
+							   .translation = { 0, -10, 0 }, .maxFraction = 1.0f };
+		b3CastOutput a = b3RayCastMesh( &ordinary, &ray );
+		b3CastOutput b = b3RayCastMesh( &structured, &ray );
+		ENSURE( a.hit && b.hit && a.fraction == b.fraction && b3Dot( a.normal, b.normal ) > 0.99999f );
+		ENSURE( b3GetMeshMaterialIndices( data )[b.triangleIndex] == t );
+		ENSURE( b3GetMeshFlags( reference )[a.triangleIndex] == b3GetMeshFlags( data )[b.triangleIndex] );
+	}
+	b3DestroyMesh( reference );
+	b3DestroyMesh( data );
+
+	// Removing a face breaks the input pairing and must use the normal split.
+	indices[10] = indices[9];
+	reference = b3CreateMesh( &def, NULL, 0 );
+	data = b3CreateStructuredMesh( &def, columns );
+	ENSURE( data && reference && data->triangleCount == count - 1 && data->hash == reference->hash );
+	b3DestroyMesh( reference );
+	b3DestroyMesh( data );
+	ENSURE( b3GetByteCount() == base );
+	return 0;
+}
+
 // Interleaved input must bake to exactly the same mesh as dense input
 static int MeshFatStride( void )
 {
@@ -1628,6 +1696,7 @@ int MeshTest( void )
 	RUN_SUBTEST( MeshTwoSidedRay );
 	RUN_SUBTEST( MeshDenseStride );
 	RUN_SUBTEST( MeshTraversalOrder );
+	RUN_SUBTEST( MeshStructured );
 	RUN_SUBTEST( MeshFatStride );
 	RUN_SUBTEST( MeshStrideWeld );
 	RUN_SUBTEST( MeshClockWise );

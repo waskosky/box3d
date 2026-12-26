@@ -950,6 +950,15 @@ static bool b3ValidateSplit( int count, b3Primitive* primitives, const b3Split* 
 
 #endif
 
+static void b3StoreBranch( b3MeshNode* node, b3AABB bounds, int axis, int childOffset )
+{
+	node->data.asNode.axis = axis;
+	node->data.asNode.childOffset = childOffset;
+	node->lowerBound = bounds.lowerBound;
+	node->upperBound = bounds.upperBound;
+	node->triangleOffset = 0; // Zero so mesh->hash is deterministic
+}
+
 static int b3BuildRecursive( b3Array( b3MeshNode ) * nodes, int count, b3Primitive* primitives, b3Primitive* base,
 							 bool useMedianSplit, int* height )
 {
@@ -999,14 +1008,7 @@ static int b3BuildRecursive( b3Array( b3MeshNode ) * nodes, int count, b3Primiti
 		B3_ASSERT( leftIndex - index == 1 && rightIndex - index > 1 );
 
 		b3AABB aabb = b3AABB_Union( split.leftBounds, split.rightBounds );
-		b3MeshNode* node = b3Array_Get( *nodes, index );
-		node->data.asNode.axis = split.axis;
-		node->data.asNode.childOffset = rightIndex - index;
-		node->lowerBound = aabb.lowerBound;
-		node->upperBound = aabb.upperBound;
-
-		// Zero so mesh->hash is deterministic
-		node->triangleOffset = 0;
+		b3StoreBranch( b3Array_Get( *nodes, index ), aabb, split.axis, rightIndex - index );
 
 		return index;
 	}
@@ -1021,8 +1023,51 @@ static int b3BuildRecursive( b3Array( b3MeshNode ) * nodes, int count, b3Primiti
 	return index;
 }
 
-// b3BuildRecursive partitions contiguous primitive ranges, visiting the left
-// range first. The triangles and materials are already in depth-first order.
+// Complete grids already have a spatial partition. Split rectangles of cells
+// and compute bounds from the leaves up, visiting each input triangle once.
+// Read aabbs in the original row order and write only triangleIndex in output
+// order. No primitive moves and no temporary permutation array are needed.
+_Static_assert( B3_DESIRED_TRIANGLES_PER_LEAF >= 2, "A grid leaf must hold a complete cell" );
+static b3AABB b3BuildGridRecursive( b3Array( b3MeshNode ) * nodes, b3Primitive* primitives, int stride, int first,
+									int columns, int rows, int output, int* height )
+{
+	int index = b3Array_AddIndex( *nodes );
+	int count = 2 * columns * rows;
+	if ( count <= B3_DESIRED_TRIANGLES_PER_LEAF )
+	{
+		b3AABB bounds = B3_BOUNDS3_EMPTY;
+		int next = output;
+		for ( int z = 0; z < rows; ++z )
+		{
+			int start = first + z * stride;
+			for ( int i = start; i < start + 2 * columns; ++i )
+			{
+				bounds = b3AABB_Union( bounds, primitives[i].aabb );
+				primitives[next++].triangleIndex = i;
+			}
+		}
+		b3StoreLeaf( &nodes->data[index], &bounds, count, output );
+		*height = 1;
+		return bounds;
+	}
+
+	bool splitX = columns >= rows;
+	int leftColumns = splitX ? columns / 2 : columns;
+	int leftRows = splitX ? rows : rows / 2;
+	int heightLeft, heightRight;
+	b3AABB left = b3BuildGridRecursive( nodes, primitives, stride, first, leftColumns, leftRows, output, &heightLeft );
+	int rightIndex = nodes->count;
+	int rightFirst = first + ( splitX ? 2 * leftColumns : stride * leftRows );
+	b3AABB right = b3BuildGridRecursive( nodes, primitives, stride, rightFirst, splitX ? columns - leftColumns : columns,
+										splitX ? rows : rows - leftRows, output + 2 * leftColumns * leftRows, &heightRight );
+	*height = b3MaxInt( heightLeft, heightRight ) + 1;
+	b3AABB bounds = b3AABB_Union( left, right );
+	b3StoreBranch( &nodes->data[index], bounds, splitX ? 0 : 2, rightIndex - index );
+	return bounds;
+}
+
+// Both builders visit the left range first. Triangles and materials are
+// already in depth-first order.
 // Check that invariant and the traversal stack limit without copying either array.
 static bool b3CheckMeshTraversal( const b3MeshData* mesh )
 {
@@ -2496,7 +2541,8 @@ static void b3CopyVerticesWithStride( b3Vec3* dst, const b3Vec3* src, int count,
 #define B3_MAX_STRIDE 4096
 
 // todo this should fail if the mesh has a height greater than B3_MESH_STACK_SIZE
-b3MeshData* b3CreateMesh( const b3MeshDef* def, int* degenerateTriangleIndices, int degenerateCapacity )
+static b3MeshData* b3CreateMeshInternal( const b3MeshDef* def, int* degenerateTriangleIndices, int degenerateCapacity,
+										 int cellColumns )
 {
 	if ( def->stride != 0 && ( def->stride < sizeof( b3Vec3 ) || B3_MAX_STRIDE < def->stride ) )
 	{
@@ -2634,12 +2680,22 @@ b3MeshData* b3CreateMesh( const b3MeshDef* def, int* degenerateTriangleIndices, 
 		return NULL;
 	}
 
-	// Build the tree (this reorders the builder triangles)
+	// The structured builder keeps pairs together, so even the smallest
+	// leaf holds two triangles. Missing triangles require a general partition.
+	bool grid = cellColumns > 0 && triangleCount == def->triangleCount;
 	b3Array( b3MeshNode ) tempNodes;
-	b3Array_CreateN( tempNodes, 2 * triangleCount - 1 );
+	b3Array_CreateN( tempNodes, grid ? triangleCount - 1 : 2 * triangleCount - 1 );
 
 	int treeHeight = 0;
-	b3BuildRecursive( &tempNodes, triangleCount, primitives.data, primitives.data, def->useMedianSplit, &treeHeight );
+	if ( grid )
+	{
+		int stride = 2 * cellColumns;
+		b3BuildGridRecursive( &tempNodes, primitives.data, stride, 0, cellColumns, triangleCount / stride, 0, &treeHeight );
+	}
+	else
+	{
+		b3BuildRecursive( &tempNodes, triangleCount, primitives.data, primitives.data, def->useMedianSplit, &treeHeight );
+	}
 
 	// Allocate the mesh
 	size_t byteCount = b3AlignUp8( sizeof( b3MeshData ) );
@@ -2752,6 +2808,22 @@ b3MeshData* b3CreateMesh( const b3MeshDef* def, int* degenerateTriangleIndices, 
 	mesh->hash = b3Hash64NonZero( (uint8_t*)mesh, mesh->byteCount );
 
 	return mesh;
+}
+
+b3MeshData* b3CreateMesh( const b3MeshDef* def, int* degenerateTriangleIndices, int degenerateCapacity )
+{
+	return b3CreateMeshInternal( def, degenerateTriangleIndices, degenerateCapacity, 0 );
+}
+
+b3MeshData* b3CreateStructuredMesh( const b3MeshDef* def, int cellColumns )
+{
+	if ( def == NULL || def->triangleCount > INT32_MAX / 3 || cellColumns <= 0 || cellColumns > def->triangleCount / 2 ||
+		 def->triangleCount % ( 2 * cellColumns ) != 0 )
+	{
+		return NULL;
+	}
+
+	return b3CreateMeshInternal( def, NULL, 0, cellColumns );
 }
 
 void b3DestroyMesh( b3MeshData* mesh )

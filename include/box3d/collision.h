@@ -399,6 +399,13 @@ B3_API b3MeshData* b3CreatePlatformMesh( b3Vec3 center, float height, float topW
 /// Create a generic mesh.
 B3_API b3MeshData* b3CreateMesh( const b3MeshDef* def, int* degenerateTriangleIndices, int degenerateCapacity );
 
+/// Build a mesh from a rectangular array of cells, two consecutive triangles per
+/// cell in row-major order. Columns follow X, rows follow Z. The grid guides
+/// partitioning only. Vertices, winding, materials and edge processing are the
+/// same as for b3CreateMesh. Invalid dimensions return NULL. Removing a degenerate
+/// triangle falls back to the ordinary builder.
+B3_API b3MeshData* b3CreateStructuredMesh( const b3MeshDef* def, int cellColumns );
+
 /// Destroy a mesh.
 B3_API void b3DestroyMesh( b3MeshData* mesh );
 
